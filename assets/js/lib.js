@@ -1,0 +1,234 @@
+/**
+ * DOM에 의존하지 않는 순수 함수 모음.
+ * 날짜·달력·시계 계산과 좌석 모니터 시뮬레이션 규칙을 담고 있으며 node:test로 검증한다.
+ * @module lib
+ */
+
+const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
+const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * HTML 특수문자를 이스케이프한다.
+ * @param {unknown} value 이스케이프할 값 (null/undefined는 빈 문자열)
+ * @returns {string} 안전하게 innerHTML에 넣을 수 있는 문자열
+ */
+export function escapeHtml(value) {
+  const table = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(value ?? '').replace(/[&<>"']/g, (c) => table[c]);
+}
+
+/**
+ * 지정한 시간대 기준의 날짜·시각 구성요소를 구한다.
+ * @param {Date} date 기준 시각
+ * @param {string} [timeZone='Asia/Seoul'] IANA 시간대
+ * @returns {{year:number, month:number, day:number, weekday:number, hour:number, minute:number, second:number}}
+ *   month는 1~12, weekday는 0(일)~6(토), hour는 0~23
+ */
+export function getZonedParts(date, timeZone = 'Asia/Seoul') {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    weekday: 'short',
+    hourCycle: 'h23',
+  });
+  /** @type {Record<string, string>} */
+  const map = {};
+  for (const part of fmt.formatToParts(date)) map[part.type] = part.value;
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    weekday: WEEKDAYS_EN.indexOf(map.weekday),
+    hour: Number(map.hour) % 24,
+    minute: Number(map.minute),
+    second: Number(map.second),
+  };
+}
+
+/**
+ * 메뉴 막대에 표시할 한국어 날짜·시각 문자열을 만든다.
+ * @param {{month:number, day:number, weekday:number, hour:number, minute:number}} parts getZonedParts 결과
+ * @returns {string} 예: "10월 1일 (목) 오후 12:24"
+ */
+export function formatMenuDate(parts) {
+  const ampm = parts.hour < 12 ? '오전' : '오후';
+  const h12 = parts.hour % 12 || 12;
+  const mm = String(parts.minute).padStart(2, '0');
+  return `${parts.month}월 ${parts.day}일 (${WEEKDAYS_KO[parts.weekday]}) ${ampm} ${h12}:${mm}`;
+}
+
+/**
+ * 요일 번호를 한국어 요일 이름으로 바꾼다.
+ * @param {number} weekday 0(일)~6(토)
+ * @returns {string} 예: "목요일"
+ */
+export function weekdayNameKo(weekday) {
+  return `${WEEKDAYS_KO[weekday]}요일`;
+}
+
+/**
+ * 한 달짜리 달력 격자를 만든다. 주는 일요일부터 시작한다.
+ * @param {number} year 연도
+ * @param {number} month 월 (1~12)
+ * @returns {(number|null)[][]} 주 단위 배열, 각 주는 7칸이며 빈 칸은 null
+ */
+export function buildCalendar(year, month) {
+  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  /** @type {(number|null)[]} */
+  const cells = Array(firstWeekday).fill(null);
+  for (let d = 1; d <= daysInMonth; d += 1) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
+
+/**
+ * 아날로그 시계 바늘 각도(12시 방향 0도, 시계 방향)를 계산한다.
+ * @param {{hour:number, minute:number, second:number}} parts 시각
+ * @returns {{hour:number, minute:number, second:number}} 각 바늘의 각도(도)
+ */
+export function clockAngles(parts) {
+  return {
+    hour: (parts.hour % 12) * 30 + parts.minute * 0.5,
+    minute: parts.minute * 6 + parts.second * 0.1,
+    second: parts.second * 6,
+  };
+}
+
+/* ---------------------------------------------------------------------------
+ * 좌석 모니터 시뮬레이션
+ * 카페 점유 감지 프로젝트의 상태 전이 규칙을 화면 데모용으로 단순화한 것이다.
+ *  - 착석 중 사람이 사라질 때 짐이 남아 있으면 AWAY, 없으면 EMPTY
+ *  - AWAY 동안에도 이용 시간은 계속 흐른다
+ *  - AWAY가 awayLimit을 넘으면 자동으로 EMPTY가 되고, 남은 짐은 분실물로 표시한다
+ * ------------------------------------------------------------------------- */
+
+/** 데모 기본 규칙 (분 단위). 실제 프로젝트 기본값과 같다. */
+export const SEAT_RULES = Object.freeze({ overMinutes: 120, awayLimitMinutes: 30, awayWarnRatio: 0.8 });
+
+/** 분당 이벤트 확률 */
+const RATES = Object.freeze({ arrive: 0.03, leave: 0.012, comeBack: 0.05 });
+
+/**
+ * @typedef {Object} Seat
+ * @property {string} id 좌석 이름
+ * @property {'EMPTY'|'SEATED'|'AWAY'} state 현재 상태
+ * @property {number} occupied 누적 이용 시간(분)
+ * @property {number} away 자리비움 경과 시간(분)
+ * @property {boolean} hasBag 착석자가 짐을 두었는지
+ * @property {boolean} lostItem 퇴장 후 남은 소지품이 있는지
+ */
+
+/**
+ * 좌석 하나를 dt분만큼 진행시킨다. 입력 객체는 바꾸지 않는다.
+ * @param {Seat} seat 현재 좌석
+ * @param {number} dt 진행할 시간(분)
+ * @param {number} roll 0 이상 1 미만의 난수 (테스트에서는 고정값을 넣는다)
+ * @param {typeof SEAT_RULES} [rules=SEAT_RULES] 임계값
+ * @returns {Seat} 다음 상태의 좌석
+ */
+export function stepSeat(seat, dt, roll, rules = SEAT_RULES) {
+  const chance = (rate) => roll < Math.min(1, rate * dt);
+  const next = { ...seat };
+
+  if (seat.state === 'EMPTY') {
+    if (chance(RATES.arrive)) {
+      return { ...next, state: 'SEATED', occupied: 0, away: 0, hasBag: roll < RATES.arrive * dt * 0.7, lostItem: false };
+    }
+    return next;
+  }
+
+  if (seat.state === 'SEATED') {
+    next.occupied = seat.occupied + dt;
+    if (chance(RATES.leave)) {
+      return seat.hasBag
+        ? { ...next, state: 'AWAY', away: 0 }
+        : { ...next, state: 'EMPTY', occupied: 0, away: 0, lostItem: false };
+    }
+    return next;
+  }
+
+  // AWAY
+  next.occupied = seat.occupied + dt;
+  next.away = seat.away + dt;
+  if (next.away >= rules.awayLimitMinutes) {
+    return { ...next, state: 'EMPTY', occupied: 0, away: 0, hasBag: false, lostItem: true };
+  }
+  if (chance(RATES.comeBack)) return { ...next, state: 'SEATED', away: 0 };
+  return next;
+}
+
+/**
+ * 좌석을 화면 표시용 상태로 분류한다.
+ * @param {Seat} seat 좌석
+ * @param {typeof SEAT_RULES} [rules=SEAT_RULES] 임계값
+ * @returns {'empty'|'lost'|'seated'|'over'|'away'|'away-warn'} 표시 상태
+ */
+export function seatStatus(seat, rules = SEAT_RULES) {
+  if (seat.state === 'EMPTY') return seat.lostItem ? 'lost' : 'empty';
+  if (seat.state === 'AWAY') {
+    return seat.away >= rules.awayLimitMinutes * rules.awayWarnRatio ? 'away-warn' : 'away';
+  }
+  return seat.occupied >= rules.overMinutes ? 'over' : 'seated';
+}
+
+/**
+ * 좌석 목록의 표시 상태별 개수를 센다.
+ * @param {Seat[]} seats 좌석 목록
+ * @returns {{seated:number, over:number, away:number, empty:number, lost:number}} 개수 요약 (away-warn은 away에 포함)
+ */
+export function summarizeSeats(seats) {
+  const sum = { seated: 0, over: 0, away: 0, empty: 0, lost: 0 };
+  for (const seat of seats) {
+    const s = seatStatus(seat);
+    if (s === 'away-warn') sum.away += 1;
+    else sum[s] += 1;
+  }
+  return sum;
+}
+
+/**
+ * 분 단위 시간을 "h:mm" 형식으로 바꾼다.
+ * @param {number} minutes 분
+ * @returns {string} 예: 102분 → "1:42"
+ */
+export function formatDuration(minutes) {
+  const total = Math.max(0, Math.floor(minutes));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/**
+ * 데모 시작 시 보여줄 좌석 6개를 만든다. 모든 상태가 한 번씩 보이도록 고정값을 쓴다.
+ * @returns {Seat[]} 초기 좌석 목록
+ */
+export function createInitialSeats() {
+  return [
+    { id: 'A1', state: 'SEATED', occupied: 47, away: 0, hasBag: true, lostItem: false },
+    { id: 'A2', state: 'SEATED', occupied: 116, away: 0, hasBag: false, lostItem: false },
+    { id: 'A3', state: 'AWAY', occupied: 63, away: 12, hasBag: true, lostItem: false },
+    { id: 'B1', state: 'EMPTY', occupied: 0, away: 0, hasBag: false, lostItem: false },
+    { id: 'B2', state: 'AWAY', occupied: 88, away: 25, hasBag: true, lostItem: false },
+    { id: 'B3', state: 'EMPTY', occupied: 0, away: 0, hasBag: false, lostItem: true },
+  ];
+}
+
+/**
+ * 독 아이콘 확대 배율을 계산한다. 마우스와 가까울수록 크고, range 밖이면 1이다.
+ * macOS 독처럼 코사인 곡선으로 부드럽게 줄어든다.
+ * @param {number} distance 마우스와 아이콘 중심 사이 가로 거리(px)
+ * @param {{max?:number, range?:number}} [opts] max: 최대 배율, range: 영향 반경(px)
+ * @returns {number} 1 이상 max 이하의 배율
+ */
+export function dockScale(distance, { max = 1.5, range = 150 } = {}) {
+  const d = Math.abs(distance);
+  if (d >= range) return 1;
+  const t = (1 + Math.cos((Math.PI * d) / range)) / 2; // 중심 1 → 가장자리 0
+  return 1 + (max - 1) * t;
+}

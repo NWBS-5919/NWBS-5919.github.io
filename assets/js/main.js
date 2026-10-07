@@ -1,0 +1,791 @@
+/**
+ * data.js의 내용을 화면에 그리고, 바탕화면 위젯·독·좌석 데모 같은 상호작용을 붙인다.
+ * @module main
+ */
+
+import data from './data.js';
+import { createLogger } from './logger.js';
+import {
+  escapeHtml as esc,
+  getZonedParts,
+  formatMenuDate,
+  weekdayNameKo,
+  buildCalendar,
+  clockAngles,
+  stepSeat,
+  seatStatus,
+  formatDuration,
+  createInitialSeats,
+  dockScale,
+} from './lib.js';
+
+const log = createLogger('main');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = (sel, root = document) => root.querySelector(sel);
+
+/* ------------------------------------------------------------------ 아이콘 */
+
+/** 흰색 선으로 그리는 아이콘 경로 (24×24 기준) */
+const GLYPHS = {
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4Z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6M10 17h4"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  people: '<circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.4"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M14.5 19a4 4 0 0 1 6.5-3"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v16H6.5A2.5 2.5 0 0 0 4 21.5v-16ZM20 5.5A2.5 2.5 0 0 0 17.5 3H12v16h5.5a2.5 2.5 0 0 1 2.5 2.5v-16Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
+  contact: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="2.6"/><path d="M8 17a4 4 0 0 1 8 0M19 7h2M19 11h2"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  cap: '<path d="M2 9l10-5 10 5-10 5L2 9Z"/><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5M22 9v6"/>',
+};
+
+/**
+ * 선 아이콘 SVG 문자열을 만든다.
+ * @param {keyof GLYPHS} name 아이콘 이름
+ * @param {string} [cls=''] 추가 클래스
+ * @returns {string} SVG 마크업
+ */
+function glyph(name, cls = '') {
+  return `<svg class="glyph ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${GLYPHS[name]}</svg>`;
+}
+
+/**
+ * macOS 폴더 모양 아이콘을 만든다.
+ * @returns {string} SVG 마크업
+ */
+function folderIcon() {
+  return `<svg class="mac-folder" viewBox="0 0 64 52" aria-hidden="true">
+    <path d="M4 8a4 4 0 0 1 4-4h14l5 5h29a4 4 0 0 1 4 4v3H4V8Z" fill="var(--folder-tab)"/>
+    <rect x="2" y="13" width="60" height="37" rx="5" fill="var(--folder-body)"/>
+    <rect x="2" y="13" width="60" height="5" rx="2.5" fill="#fff" opacity=".35"/>
+  </svg>`;
+}
+
+/**
+ * 텍스트 파일 모양 아이콘을 만든다.
+ * @returns {string} SVG 마크업
+ */
+function textFileIcon() {
+  return `<svg class="mac-file" viewBox="0 0 48 60" aria-hidden="true">
+    <path d="M4 4a3 3 0 0 1 3-3h24l13 13v42a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V4Z" fill="#fff" stroke="#d9dade"/>
+    <path d="M31 1v10a3 3 0 0 0 3 3h10" fill="#eef0f3" stroke="#d9dade"/>
+    <path d="M11 24h22M11 30h26M11 36h20M11 42h24" stroke="#b7bac2" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
+}
+
+/* ------------------------------------------------------------- 공통 조각 */
+
+/**
+ * 이미지가 있으면 img를, 없으면 "이미지 첨부 필요" 자리를 만든다.
+ * @param {{src:string|null, hint?:string, caption?:string}} media 이미지 정보
+ * @param {string} [cls=''] 추가 클래스
+ * @returns {string} 마크업
+ */
+function imageOrAttach(media, cls = '') {
+  if (media.src) {
+    const fit = media.fit === 'contain' ? ' is-contain' : '';
+    return `<img class="${cls}${fit}" src="${esc(media.src)}" alt="${esc(media.caption ?? '')}" loading="lazy">`;
+  }
+  return `<div class="attach ${cls}" role="img" aria-label="이미지 첨부 필요: ${esc(media.caption ?? '')}">
+    ${glyph('image')}
+    <strong>이미지 첨부 필요</strong>
+    ${media.caption ? `<span>${esc(media.caption)}</span>` : ''}
+    ${media.hint ? `<code>${esc(media.hint)}</code>` : ''}
+  </div>`;
+}
+
+/**
+ * 링크가 있으면 버튼형 링크를, 없으면 "링크 입력 필요" 표시를 만든다.
+ * @param {{label:string, href:string|null}} action 링크 정보
+ * @returns {string} 마크업
+ */
+function actionLink(action) {
+  if (!action.href) {
+    return `<span class="pill pill-missing" title="data.js에서 링크를 입력하세요">${esc(action.label)} · 링크 입력 필요</span>`;
+  }
+  return `<a class="pill" href="${esc(action.href)}" target="_blank" rel="noopener">${esc(action.label)} <span aria-hidden="true">→</span></a>`;
+}
+
+/* ----------------------------------------------------------- 메뉴 막대 */
+
+const WALLPAPERS = [
+  { id: 'mist', label: '안개' },
+  { id: 'sky', label: '하늘' },
+  { id: 'sage', label: '세이지' },
+  { id: 'night', label: '밤' },
+];
+
+/**
+ * 바탕화면 테마를 적용하고 저장한다.
+ * @param {string} id 바탕화면 id
+ * @returns {void}
+ */
+function applyWallpaper(id) {
+  document.documentElement.dataset.wall = id;
+  document.querySelectorAll('.wall-dot').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.wall === id)));
+  try {
+    localStorage.setItem('wallpaper', id);
+  } catch {
+    /* 저장소를 쓸 수 없으면 이번 방문에만 적용 */
+  }
+}
+
+/**
+ * 메뉴 막대의 이름, 바탕화면 선택, 시계를 채운다.
+ * @returns {void}
+ */
+function renderMenubar() {
+  $('#mbMark').textContent = data.profile.initials;
+  $('#mbName').textContent = data.profile.name;
+  $('#mbRole').textContent = data.profile.role;
+  $('#walls').innerHTML = WALLPAPERS.map(
+    (w) => `<button type="button" class="wall-dot" role="radio" data-wall="${w.id}" aria-label="${w.label} 바탕화면" title="${w.label}"></button>`,
+  ).join('');
+  $('#walls').addEventListener('click', (e) => {
+    const btn = e.target.closest('.wall-dot');
+    if (btn) applyWallpaper(btn.dataset.wall);
+  });
+  let saved = 'mist';
+  try {
+    saved = localStorage.getItem('wallpaper') || 'mist';
+  } catch {
+    /* 기본값 사용 */
+  }
+  applyWallpaper(WALLPAPERS.some((w) => w.id === saved) ? saved : 'mist');
+}
+
+/* ------------------------------------------------------------ 바탕화면 */
+
+/**
+ * 달력 위젯 마크업을 만든다.
+ * @param {ReturnType<typeof getZonedParts>} p 오늘 날짜
+ * @returns {string} 마크업
+ */
+function calendarWidget(p) {
+  const weeks = buildCalendar(p.year, p.month);
+  const head = ['일', '월', '화', '수', '목', '금', '토'].map((d) => `<span>${d}</span>`).join('');
+  const body = weeks
+    .flat()
+    .map((d) => (d === null ? '<span></span>' : `<span class="${d === p.day ? 'today' : ''}">${d}</span>`))
+    .join('');
+  return `<div class="widget w-cal" aria-label="${p.month}월 달력">
+    <div class="cal-wd">${weekdayNameKo(p.weekday)}</div>
+    <div class="cal-day">${p.day}</div>
+    <div class="cal-grid">${head}${body}</div>
+  </div>`;
+}
+
+/**
+ * 아날로그 시계 위젯 마크업을 만든다. 바늘은 tickClock이 돌린다.
+ * @returns {string} 마크업
+ */
+function clockWidget() {
+  const ticks = Array.from({ length: 12 }, (_, i) => {
+    const a = (i * 30 * Math.PI) / 180;
+    const r1 = i % 3 === 0 ? 34 : 37;
+    return `<line x1="${50 + Math.sin(a) * r1}" y1="${50 - Math.cos(a) * r1}" x2="${50 + Math.sin(a) * 41}" y2="${50 - Math.cos(a) * 41}"/>`;
+  }).join('');
+  return `<div class="widget w-clock" aria-label="서울 현재 시각">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="46" class="face"/>
+      <g class="ticks">${ticks}</g>
+      <text x="50" y="72" text-anchor="middle" class="city">SEOUL</text>
+      <line id="hHand" x1="50" y1="50" x2="50" y2="27" class="hand-h"/>
+      <line id="mHand" x1="50" y1="50" x2="50" y2="15" class="hand-m"/>
+      <line id="sHand" x1="50" y1="56" x2="50" y2="13" class="hand-s"/>
+      <circle cx="50" cy="50" r="2.2" class="pin"/>
+    </svg>
+  </div>`;
+}
+
+/**
+ * 바탕화면(첫 화면) 전체를 그린다.
+ * @returns {void}
+ */
+function renderDesktop() {
+  const p = getZonedParts(new Date());
+  const { hero, profile } = data;
+  const line2 = esc(hero.line2).replace(esc(hero.highlight), `<u>${esc(hero.highlight)}</u>`);
+
+  const icons = [
+    { label: 'Projects', target: 'projects-top', kind: 'folder' },
+    { label: 'Awards', target: 'awards', kind: 'folder' },
+    { label: 'Activities', target: 'leadership', kind: 'folder' },
+    { label: 'Education', target: 'education', kind: 'folder' },
+    { label: 'about-me.txt', target: 'about', kind: 'file' },
+  ];
+
+  $('#desktop').innerHTML = `
+    <div class="desk-center">
+      <h1 class="desk-title">${esc(hero.line1)}<br>${line2}</h1>
+      <p class="desk-sub">${esc(hero.sub)}</p>
+    </div>
+
+    <div class="desk-widgets">
+      ${clockWidget()}
+      ${calendarWidget(p)}
+      ${data.now.length ? `<div class="widget w-now">
+        <div class="now-head"><span>지금 하는 것</span><span class="live">진행 중</span></div>
+        <ul class="now-list">
+          ${data.now
+            .map((n) => `<li><a href="#${esc(n.target)}"><strong>${esc(n.title)}</strong><span>${esc(n.desc)}</span></a></li>`)
+            .join('')}
+        </ul>
+      </div>` : ''}
+      <div class="widget w-photo">${imageOrAttach(profile.photo, 'photo')}</div>
+    </div>
+
+    <ul class="desk-icons" aria-label="바탕화면 폴더">
+      ${icons
+        .map(
+          (ic) => `<li><a class="desk-icon" href="#${ic.target}">
+            ${ic.kind === 'folder' ? folderIcon() : textFileIcon()}
+            <span>${esc(ic.label)}</span></a></li>`,
+        )
+        .join('')}
+    </ul>
+
+    <div class="widget w-stack" aria-label="사용 기술">
+      ${data.stack
+        .map((s) => `<span class="app" style="--tone:${esc(s.tone)}" tabindex="0" aria-label="${esc(s.name)}">${esc(s.short)}<em>${esc(s.name)}</em></span>`)
+        .join('')}
+    </div>`;
+}
+
+/**
+ * 시계 바늘과 메뉴 막대 시각을 갱신한다.
+ * @returns {void}
+ */
+function tickClock() {
+  const p = getZonedParts(new Date());
+  const a = clockAngles(p);
+  const set = (id, deg) => $(id)?.setAttribute('transform', `rotate(${deg} 50 50)`);
+  set('#hHand', a.hour);
+  set('#mHand', a.minute);
+  set('#sHand', a.second);
+  $('#mbTime').textContent = formatMenuDate(p);
+}
+
+/* ------------------------------------------------- 수상·활동·학력 */
+
+/**
+ * 섹션 제목 줄을 만든다.
+ * @param {{title:string, sub:string}} sec data.sections의 항목
+ * @param {string} id 제목 요소 id
+ * @returns {string} 마크업
+ */
+function sectionHead(sec, id) {
+  return `<div class="sec-head reveal"><h2 class="sec-title" id="${id}">${esc(sec.title)}</h2><p class="sec-sub">${esc(sec.sub)}</p></div>`;
+}
+
+/**
+ * 값이 없으면 "입력 필요" 표시를 돌려준다.
+ * @param {string|null|undefined} value 값
+ * @param {string} label 무엇이 필요한지
+ * @returns {string} 마크업
+ */
+function orMissing(value, label) {
+  return value ? esc(value) : `<span class="missing">${esc(label)} 입력 필요</span>`;
+}
+
+/**
+ * 🏅 Awards & Competitions 섹션을 그린다.
+ * @returns {void}
+ */
+function renderAwards() {
+  $('#awards').innerHTML = `<div class="wrap">
+    ${sectionHead(data.sections.awards, 'awards-title')}
+    <ul class="ach-grid">
+      ${data.awards
+        .map(
+          (a) => `<li class="ach reveal ${a.placeholder ? 'is-placeholder' : ''}">
+            <div class="ach-box"><span class="app-icon tone-${esc(a.tone)}">${glyph(a.icon)}</span>
+              ${a.result ? `<span class="ach-badge">${esc(a.result)}</span>` : ''}</div>
+            <h3>${esc(a.title)}</h3>
+            <p>${a.placeholder ? esc(a.desc) : orMissing(a.desc, '내용')}</p>
+            ${a.placeholder ? '' : `<p class="ach-date">${orMissing(a.date, '날짜')}</p>`}
+          </li>`,
+        )
+        .join('')}
+    </ul></div>`;
+}
+
+/**
+ * 🙌 Leadership & Community Activities 섹션을 그린다.
+ * @returns {void}
+ */
+function renderLeadership() {
+  $('#leadership').innerHTML = `<div class="wrap">
+    ${sectionHead(data.sections.leadership, 'leadership-title')}
+    <ul class="rows">
+      ${data.leadership
+        .map(
+          (l) => `<li class="row reveal ${l.placeholder ? 'is-placeholder' : ''}">
+            <span class="app-icon sm tone-${esc(l.tone)}">${glyph(l.icon)}</span>
+            <div class="row-main"><strong>${esc(l.title)}</strong>${l.role ? `<em>${esc(l.role)}</em>` : ''}</div>
+            <p class="row-desc">${esc(l.desc)}</p>
+            <span class="row-period">${l.placeholder ? '' : orMissing(l.period, '기간')}</span>
+          </li>`,
+        )
+        .join('')}
+    </ul></div>`;
+}
+
+/**
+ * 📖 Education 섹션을 그린다.
+ * @returns {void}
+ */
+function renderEducation() {
+  $('#education').innerHTML = `<div class="wrap">
+    ${sectionHead(data.sections.education, 'education-title')}
+    <ul class="rows">
+      ${data.education
+        .map(
+          (e) => `<li class="row edu reveal ${e.placeholder ? 'is-placeholder' : ''}">
+            <span class="app-icon sm ${e.placeholder ? 'tone-ghost' : 'tone-blue'}">${glyph(e.placeholder ? 'plus' : 'cap')}</span>
+            <div class="row-main"><strong>${esc(e.school)}</strong>${e.placeholder ? '' : `<em>${orMissing(e.major, '전공')}</em>`}</div>
+            <p class="row-desc">${e.placeholder ? esc(e.desc) : orMissing(e.desc, '수강 과목·학점 등')}</p>
+            <span class="row-period">${e.placeholder ? '' : `${esc(e.period)}<br>${esc(e.status ?? '')}`}</span>
+          </li>`,
+        )
+        .join('')}
+    </ul></div>`;
+}
+
+/* ------------------------------------------------------------ 프로젝트 */
+
+/**
+ * 프로젝트 폴더 묶음을 그린다. 화면에서는 스크롤할 때 폴더가 차례로 겹쳐 쌓인다.
+ * @returns {void}
+ */
+function renderProjects() {
+  const head = `<span class="anchor" id="projects-top"></span><div class="wrap folders-head">${sectionHead(data.sections.projects, 'projects-title')}</div>`;
+  $('#projects').innerHTML = head + data.projects
+    .map(
+      (pr, i) => `<span class="anchor" id="${esc(pr.id)}"></span>
+    <article class="folder" style="--i:${i}" aria-labelledby="${esc(pr.id)}-title">
+      <div class="folder-tab"><span>${esc(pr.tab)}</span></div>
+      <div class="folder-sheet">
+        <div class="folder-inner">
+          <div class="folder-text">
+            <p class="eyebrow">Project Nº${i + 1}</p>
+            <h2 id="${esc(pr.id)}-title">${esc(pr.title)}</h2>
+            <p class="folder-sum">${esc(pr.summary)}</p>
+            <div class="pills">${pr.actions.map(actionLink).join('')}</div>
+          </div>
+          <div class="folder-side">
+            <div class="note">
+              <div class="note-head" aria-hidden="true"></div>
+              <ul class="note-body">
+                ${pr.facts.map((f) => `<li><strong>${esc(f.title)}</strong><span>${esc(f.desc)}</span></li>`).join('')}
+              </ul>
+            </div>
+            <figure class="media">
+              ${pr.media.type === 'seat-demo'
+                ? `<div class="window demo-win"><div class="win-bar"><i></i><i></i><i></i><span>seat-monitor.app</span></div><canvas id="seatCanvas" aria-label="좌석 6개의 이용 상태를 보여주는 시뮬레이션"></canvas></div>`
+                : imageOrAttach(pr.media, 'media-img')}
+              <figcaption>${esc(pr.media.caption)}</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </article>`,
+    )
+    .join('');
+}
+
+/* ----------------------------------------------------- 플레이그라운드 */
+
+/**
+ * 플레이그라운드(개인 갤러리) 섹션을 그린다.
+ * @returns {void}
+ */
+function renderPlayground() {
+  const { playground } = data;
+  $('#playground').innerHTML = `<div class="wrap">
+    <h2 class="pg-title reveal" id="playground-title">
+      <span>The</span>
+      <span class="pg-folder" aria-hidden="true">
+        <span class="pg-paper p1"></span><span class="pg-paper p2"></span><span class="pg-paper p3"></span>
+        <span class="pg-front"></span>
+      </span>
+      <span>Playground</span>
+    </h2>
+    <p class="pg-sub reveal">${esc(playground.sub)}</p>
+    <ul class="pg-grid">
+      ${playground.items.map((it, i) => `<li class="polaroid reveal" style="--r:${[-3, 2, -1.5, 3][i % 4]}deg">${imageOrAttach(it, 'pg-img')}</li>`).join('')}
+    </ul></div>`;
+}
+
+/* ---------------------------------------------------------- 자기소개 */
+
+/**
+ * about-me.txt 창 형태의 자기소개를 그린다.
+ * @returns {void}
+ */
+function renderAbout() {
+  const { about } = data;
+  const next = about.next
+    ? `<p>${esc(about.next)}</p>`
+    : '<p class="missing">앞으로 하고 싶은 일을 data.js의 about.next에 적어주세요.</p>';
+  $('#about').innerHTML = `<div class="wrap">
+    <div class="window about-win reveal">
+      <div class="win-bar"><i></i><i></i><i></i><span>about-me.txt</span></div>
+      <div class="about-body">
+        <div><p class="eyebrow">Then</p><p>${esc(about.then)}</p></div>
+        <div><p class="eyebrow">Now</p><p>${esc(about.now)}</p>
+          <button type="button" class="next-toggle" aria-expanded="false" aria-controls="aboutNext">Next <span aria-hidden="true">+</span></button>
+          <div id="aboutNext" class="about-next" hidden>${next}</div>
+        </div>
+      </div>
+    </div></div>`;
+  $('.next-toggle').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(open));
+    btn.querySelector('span').textContent = open ? '−' : '+';
+    $('#aboutNext').hidden = !open;
+  });
+}
+
+/* ------------------------------------------------------------- 푸터 */
+
+/**
+ * 연락처가 담긴 푸터를 그린다.
+ * @returns {void}
+ */
+function renderFooter() {
+  const { profile, links } = data;
+  const linkRows = [
+    { label: 'Email', href: links.email ? `mailto:${links.email}` : null },
+    { label: 'GitHub', href: links.github },
+    { label: 'LinkedIn', href: links.linkedin },
+    { label: '이력서', href: links.resume },
+  ]
+    .map((l) =>
+      l.href
+        ? `<li><a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)} <span aria-hidden="true">→</span></a></li>`
+        : `<li><span class="missing">${esc(l.label)} · 링크 입력 필요</span></li>`,
+    )
+    .join('');
+  $('#contact').innerHTML = `<div class="wrap foot">
+    <div class="foot-id">
+      <span class="app-icon tone-white">${esc(profile.initials)}</span>
+      <div><strong>${esc(profile.name)}.</strong><span>${esc(profile.tagline)}</span></div>
+    </div>
+    <div class="foot-mail">
+      <span class="eyebrow">메일</span>
+      <button type="button" class="copy" id="copyMail"><code>${esc(links.email)}</code><span>복사</span></button>
+    </div>
+    <ul class="foot-links">${linkRows}</ul>
+    <p class="foot-copy">${esc(profile.school)} · Seoul<br>© 2026 ${esc(profile.nameEn)}</p>
+  </div>`;
+  $('#copyMail').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const label = btn.querySelector('span');
+    try {
+      await navigator.clipboard.writeText(links.email);
+      label.textContent = '복사했어요';
+      setTimeout(() => (label.textContent = '복사'), 1600);
+    } catch (err) {
+      log.warn('클립보드 복사 실패, 텍스트 선택으로 대체', err);
+      const range = document.createRange();
+      range.selectNodeContents(btn.querySelector('code'));
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+    }
+  });
+}
+
+/* --------------------------------------------------------------- 독 */
+
+/**
+ * 화면 아래에 고정되는 독을 그린다. 왼쪽은 페이지 바로가기, 오른쪽은 자주 쓰는 도구다.
+ * @returns {void}
+ */
+function renderDock() {
+  const p = getZonedParts(new Date());
+  const nav = [
+    { label: '홈', href: '#top', html: `<span class="app-icon tone-white mark">${esc(data.profile.initials)}</span>` },
+    { label: '프로젝트', href: '#projects-top', html: `<span class="app-icon tone-blue">${glyph('folder')}</span>` },
+    { label: '수상·대회', href: '#awards', html: `<span class="app-icon tone-yellow">${glyph('trophy')}</span>` },
+    { label: '활동', href: '#leadership', html: `<span class="app-icon tone-purple">${glyph('people')}</span>` },
+    { label: '학력', href: '#education', html: `<span class="app-icon tone-white dock-cal"><b>${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][p.weekday]}</b>${p.day}</span>` },
+    { label: '플레이그라운드', href: '#playground', html: `<span class="app-icon tone-red">${glyph('heart')}</span>` },
+    { label: '연락처', href: '#contact', html: `<span class="app-icon tone-green">${glyph('contact')}</span>` },
+  ];
+
+  /**
+   * 독 아이템 하나의 마크업을 만든다. href가 없으면 링크가 아닌 표시용 아이콘이 된다.
+   * @param {{label:string, href:string|null, html:string, external?:boolean}} it 아이템
+   * @returns {string} 마크업
+   */
+  const item = (it) => {
+    const inner = `${it.html}<em class="dock-label">${esc(it.label)}</em>`;
+    if (!it.href) return `<span class="dock-item" tabindex="0" role="img" aria-label="${esc(it.label)}">${inner}</span>`;
+    const ext = it.external ? ' target="_blank" rel="noopener"' : '';
+    return `<a class="dock-item" href="${esc(it.href)}"${ext} aria-label="${esc(it.label)}">${inner}</a>`;
+  };
+
+  const tools = data.dockTools.map((t) => ({
+    label: t.name,
+    href: t.href,
+    external: true,
+    html: `<span class="app-icon tool" style="background:${esc(t.bg)}"><i style="background:${esc(t.fg)};-webkit-mask-image:url(assets/icons/${esc(t.slug)}.svg);mask-image:url(assets/icons/${esc(t.slug)}.svg)"></i></span>`,
+  }));
+
+  $('#dock').innerHTML = `
+    <div class="dock-group">${nav.map(item).join('')}</div>
+    <span class="dock-sep" aria-hidden="true"></span>
+    <div class="dock-group dock-tools"><span class="dock-caption">tools</span>${tools.map(item).join('')}</div>`;
+
+  setupDockMotion();
+}
+
+/**
+ * 독 확대·튀어오름 효과를 붙인다.
+ * 마우스와 가까운 아이콘일수록 커지면서 위로 떠오르고, 바로가기를 누르면 한 번 통통 튄다.
+ * @returns {void}
+ */
+function setupDockMotion() {
+  const dock = $('#dock');
+  const els = [...dock.querySelectorAll('.dock-item')];
+
+  dock.addEventListener('click', (e) => {
+    const el = e.target.closest('.dock-item');
+    if (!el || reduceMotion) return;
+    el.classList.remove('is-bouncing');
+    void el.offsetWidth; // 애니메이션을 다시 시작하기 위한 리플로우
+    el.classList.add('is-bouncing');
+  });
+  dock.addEventListener('animationend', (e) => e.target.closest('.dock-item')?.classList.remove('is-bouncing'));
+
+  if (reduceMotion || !matchMedia('(hover: hover)').matches) return;
+  let raf = 0;
+  let x = 0;
+  const apply = () => {
+    raf = 0;
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      el.style.setProperty('--s', dockScale(x - (r.left + r.width / 2)).toFixed(3));
+    }
+  };
+  dock.addEventListener('pointermove', (e) => {
+    x = e.clientX;
+    if (!raf) raf = requestAnimationFrame(apply);
+  });
+  dock.addEventListener('pointerleave', () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    els.forEach((el) => el.style.setProperty('--s', '1'));
+  });
+}
+
+/* ------------------------------------------------------- 좌석 데모 */
+
+const STATUS_STYLE = {
+  seated: { label: '이용중', color: '#2fb36b' },
+  over: { label: '이용시간 초과', color: '#ef4b3f' },
+  away: { label: '자리비움', color: '#f2a516' },
+  'away-warn': { label: '자리비움 임박', color: '#f2a516' },
+  empty: { label: '빈 좌석', color: '#b9bcc4' },
+  lost: { label: '분실물', color: '#b9bcc4' },
+};
+
+/**
+ * 좌석 시뮬레이션을 시작한다. 1초마다 데모 시간 2분이 흐른다.
+ * @returns {void}
+ */
+function startSeatDemo() {
+  let seats = createInitialSeats();
+  const canvas = $('#seatCanvas');
+  const ctx = canvas?.getContext('2d');
+
+  /**
+   * 프로젝트 폴더 안 캔버스에 위에서 내려다본 좌석 배치를 그린다.
+   * @returns {void}
+   */
+  const drawCanvas = () => {
+    if (!ctx) return;
+    const dpr = devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#20232a';
+    ctx.fillRect(0, 0, w, h);
+    // 바닥 격자
+    ctx.strokeStyle = 'rgba(255,255,255,.04)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += 22) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 0; y < h; y += 22) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+    const cols = 3;
+    const cw = w / cols;
+    const ch = h / 2;
+    seats.forEach((s, i) => {
+      const cx = cw * (i % cols) + cw / 2;
+      const cy = ch * Math.floor(i / cols) + ch / 2;
+      const st = seatStatus(s);
+      const color = STATUS_STYLE[st].color;
+      // 테이블과 의자
+      ctx.fillStyle = '#3a3e47';
+      ctx.beginPath(); ctx.roundRect(cx - cw * 0.28, cy - 10, cw * 0.56, 20, 5); ctx.fill();
+      ctx.fillStyle = '#2c3038';
+      ctx.beginPath(); ctx.roundRect(cx - 13, cy + 16, 26, 16, 4); ctx.fill();
+      // 사람
+      if (s.state === 'SEATED') {
+        ctx.fillStyle = '#d9dce3';
+        ctx.beginPath(); ctx.arc(cx, cy + 24, 9, 0, Math.PI * 2); ctx.fill();
+      }
+      // 짐 (자리비움, 분실물)
+      const bag = s.state === 'AWAY' || st === 'lost' || (s.state === 'SEATED' && s.hasBag);
+      if (bag) {
+        ctx.fillStyle = '#8b7355';
+        ctx.beginPath(); ctx.roundRect(cx + cw * 0.12, cy - 6, 14, 11, 2); ctx.fill();
+      }
+      // 탐지 박스
+      if (st !== 'empty') {
+        const bx = st === 'lost' ? cx + cw * 0.12 - 5 : cx - cw * 0.34;
+        const by = st === 'lost' ? cy - 11 : cy - 18;
+        const bw = st === 'lost' ? 24 : cw * 0.68;
+        const bh = st === 'lost' ? 21 : 58;
+        ctx.strokeStyle = st === 'lost' ? '#f2a516' : color;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(bx, by, bw, bh);
+        const tag = st === 'lost' ? 'lost item' : `${s.id} ${formatDuration(s.occupied)}`;
+        ctx.font = '500 10px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(tag).width + 8;
+        const tx = Math.min(bx, w - tw - 2); // 오른쪽 끝에서 라벨이 잘리지 않게
+        ctx.fillStyle = st === 'lost' ? '#f2a516' : color;
+        ctx.fillRect(tx, by - 14, tw, 14);
+        ctx.fillStyle = '#111';
+        ctx.fillText(tag, tx + 4, by - 3.5);
+      }
+      // 상태 라벨
+      ctx.font = '500 11px "Noto Sans KR", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,.62)';
+      ctx.textAlign = 'center';
+      const sub = s.state === 'AWAY' ? `${STATUS_STYLE[st].label} ${formatDuration(s.away)}` : STATUS_STYLE[st].label;
+      ctx.fillText(sub, cx, cy + 50);
+      ctx.textAlign = 'left';
+    });
+  };
+
+  const draw = drawCanvas;
+  if (!ctx) return;
+  draw();
+  addEventListener('resize', drawCanvas);
+  setInterval(() => {
+    seats = seats.map((s) => stepSeat(s, 2, Math.random()));
+    draw();
+  }, 1000);
+}
+
+/* -------------------------------------------------------- 스크롤 효과 */
+
+/**
+ * 화면 아래쪽에서 들어오는 요소를 흐릿하게 두었다가 보일 때 선명하게 만든다.
+ * 첫 화면 안의 요소는 처음부터 선명하게 둔다.
+ * @returns {void}
+ */
+function setupReveal() {
+  if (reduceMotion || !('IntersectionObserver' in window)) return;
+  const els = [...document.querySelectorAll('.reveal')];
+  els.forEach((el) => {
+    if (el.getBoundingClientRect().top > innerHeight * 0.9) el.classList.add('is-waiting');
+  });
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        en.target.classList.remove('is-waiting');
+        io.unobserve(en.target);
+      }
+    },
+    { rootMargin: '0px 0px -10% 0px' },
+  );
+  els.forEach((el) => io.observe(el));
+}
+
+/* -------------------------------------------------------- 내부 링크 */
+
+/**
+ * 페이지 안 링크(#...)를 직접 스크롤로 처리한다.
+ * 해시가 이미 같거나 대상이 sticky 상태일 때 브라우저 기본 동작이 움직이지 않는 문제를 막는다.
+ * @returns {void}
+ */
+function setupInPageLinks() {
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a) return;
+    const id = a.getAttribute('href').slice(1);
+    const target = id === 'top' ? document.body : document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    const y = id === 'top' ? 0 : target.getBoundingClientRect().top + scrollY - 30;
+    scrollTo({ top: y, behavior: reduceMotion ? 'auto' : 'smooth' });
+    history.replaceState(null, '', `#${id}`);
+  });
+}
+
+/* -------------------------------------------------------- 폴더 쌓기 */
+
+/**
+ * 폴더가 화면보다 길면 끝까지 스크롤된 뒤에 멈추도록 sticky 기준 위치를 정한다.
+ * 이렇게 해야 다음 폴더가 덮기 전에 버튼과 이미지가 모두 보인다.
+ * @returns {void}
+ */
+function setupFolderStack() {
+  const MENUBAR = 30;
+  const folders = [...document.querySelectorAll('.folder')];
+  const fit = () => {
+    for (const f of folders) {
+      if (getComputedStyle(f).position !== 'sticky') {
+        f.style.top = '';
+        continue;
+      }
+      f.style.top = `${Math.min(MENUBAR, innerHeight - f.offsetHeight)}px`;
+    }
+  };
+  fit();
+  addEventListener('resize', fit);
+  document.fonts?.ready.then(fit);
+}
+
+/* -------------------------------------------------------------- 시작 */
+
+/**
+ * 모든 섹션을 그리고 타이머를 시작한다.
+ * @returns {void}
+ */
+function init() {
+  try {
+    renderMenubar();
+    renderDesktop();
+    renderProjects();
+    renderAwards();
+    renderLeadership();
+    renderEducation();
+    renderPlayground();
+    renderAbout();
+    renderFooter();
+    renderDock();
+    tickClock();
+    setInterval(tickClock, 1000);
+    startSeatDemo();
+    setupFolderStack();
+    setupInPageLinks();
+    setupReveal();
+    log.debug('렌더링 완료');
+  } catch (err) {
+    log.error('초기화 실패', err);
+  }
+}
+
+init();

@@ -1,0 +1,41 @@
+# Project: 최용환 포트폴리오 (NWBS-5919.github.io)
+
+## Overview
+macOS 바탕화면 콘셉트의 개인 포트폴리오 정적 사이트. GitHub Pages(사용자 사이트)로 배포한다.
+디자인 참고: elenagonci.com(위젯·폴더 탭 섹션·앱 아이콘 하이라이트), parinazkassemi.com(바탕화면·창·독).
+
+## Tech Stack
+- Language: HTML, CSS, JavaScript (ES 모듈, 빌드 없음)
+- Framework: 없음
+- Database: 없음 (내용은 assets/js/data.js)
+- Test: node:test (Node 20+)
+
+## Project Structure
+```
+index.html              뼈대
+assets/css/style.css    스타일 (토큰은 :root)
+assets/js/data.js       모든 문구·링크·이미지 경로
+assets/js/main.js       렌더링·상호작용
+assets/js/lib.js        DOM 없는 순수 함수
+assets/js/logger.js     로거
+assets/images/          이미지 (README에 필요 목록)
+tests/                  단위 테스트
+scripts/                미리보기 변환 스크립트
+```
+
+## Code Style Rules
+- [x] 커밋 메시지는 한글로 작성
+- [x] 모든 함수에 JSDoc 주석 추가
+- [x] console.log 대신 logger 사용 (assets/js/logger.js)
+- [x] 테스트 코드 필수 작성 (계산 로직은 lib.js에 두고 tests/에서 검증)
+
+## Commands
+- `npm run dev` - 로컬 서버 실행 (http://localhost:4173)
+- `npm test` - 테스트 실행
+- `npm run preview -- <출력경로>` - 아티팩트 미리보기용 HTML 생성
+
+## Important Notes
+- 내용 수정은 data.js만 고친다. 모르는 링크는 null, 모르는 이미지는 src: null로 둔다 (화면에 "입력 필요/첨부 필요"로 표시됨).
+- 확인되지 않은 수치·수상 결과를 지어내지 않는다. SAIV 수치는 1차 제출 보고서 기준(PPE 6차 mAP@50 0.837 등).
+- 한글 줄바꿈은 body의 word-break: keep-all에 의존한다.
+- 프로젝트 폴더는 sticky로 겹쳐 쌓이므로, 페이지 안 링크는 main.js의 setupInPageLinks가 처리하고 폴더 앞의 .anchor가 실제 목적지다.

@@ -1,0 +1,199 @@
+/**
+ * 사이트에 들어가는 모든 내용.
+ * 문구를 바꾸거나 항목을 추가할 때는 이 파일만 고치면 된다.
+ *
+ * 규칙
+ *  - 값이 null인 링크는 "링크 입력 필요"로 표시된다.
+ *  - 이미지의 src가 null이면 "이미지 첨부 필요" 자리가 표시된다.
+ *    hint에 적힌 경로에 파일을 넣고 src를 같은 경로로 바꾸면 된다.
+ *  - placeholder: true인 항목은 점선 상자로 표시된다. 내용을 채운 뒤 지우면 된다.
+ *  - 기간·결과처럼 모르는 값은 null로 두면 "입력 필요"로 표시된다.
+ * @module data
+ */
+
+export default {
+  profile: {
+    name: '최용환',
+    nameEn: 'Yonghwan Choi',
+    initials: 'YC',
+    role: '경희대학교',
+    school: '경희대학교',
+    tagline: 'Not wind, but sunlight.',
+    photo: { src: null, hint: 'assets/images/profile.jpg', caption: '프로필 사진' },
+  },
+
+  hero: {
+    // 두 번째 줄의 highlight 단어에 밑줄이 그어진다.
+    line1: '최용환입니다.',
+    line2: '직접 해보며 배웁니다.',
+    highlight: '직접 해보며',
+    sub: '경희대학교 산업경영공학과에 다니고 있어요. 해커톤에 혼자 나가 최우수상을 받았고, 창원 빅데이터 공모전에서 대상을 받았어요. 빅데이터 학회 KHUDA에서 CV·LLM 트랙과 팀 프로젝트를 하고 있어요.',
+  },
+
+  // 바탕화면 "지금 하는 것" 위젯
+  // 비워 두면 위젯이 표시되지 않는다. 예: { title: '...', desc: '...', target: 'p-1' }
+  now: [],
+
+  links: {
+    email: 'notwindbutsunlight@gmail.com',
+    github: 'https://github.com/NWBS-5919',
+    linkedin: 'https://www.linkedin.com/in/%EC%9A%A9%ED%99%98-%EC%B5%9C-791b0141b/',
+    resume: null,
+  },
+
+  // 바탕화면 오른쪽 아래 도구 위젯
+  stack: [
+    { short: 'Py', name: 'Python', tone: '#3d6fa3' },
+    { short: 'Pd', name: 'pandas', tone: '#150458' },
+    { short: 'Sm', name: 'statsmodels', tone: '#5b7fa6' },
+    { short: 'Pt', name: 'PyTorch', tone: '#e2553c' },
+    { short: 'Y8', name: 'YOLOv8', tone: '#0f1115' },
+    { short: 'Cv', name: 'OpenCV', tone: '#4a8f3c' },
+    { short: 'Fa', name: 'FastAPI', tone: '#05998b' },
+    { short: 'Re', name: 'React', tone: '#2a8fb8' },
+    { short: 'Sb', name: 'Superb AI', tone: '#2a9d8f' },
+    { short: 'Gt', name: 'Git · GitHub', tone: '#2b2d31' },
+  ],
+
+  // 독 오른쪽 "tools" 묶음. slug는 assets/icons/<slug>.svg (Simple Icons, CC0).
+  // href를 넣으면 클릭 시 해당 주소로 이동한다.
+  dockTools: [
+    { name: 'claude', slug: 'claude', bg: '#d97757', fg: '#ffffff', href: null },
+    { name: 'notion', slug: 'notion', bg: '#ffffff', fg: '#111111', href: null },
+    { name: 'figma', slug: 'figma', bg: '#1e1e1e', fg: '#ffffff', href: null },
+    { name: 'github', slug: 'github', bg: '#181717', fg: '#ffffff', href: 'https://github.com/NWBS-5919' },
+    { name: 'python', slug: 'python', bg: '#3776ab', fg: '#ffd43b', href: null },
+    { name: 'pytorch', slug: 'pytorch', bg: '#ffffff', fg: '#ee4c2c', href: null },
+  ],
+
+  // 섹션 제목. 이모지나 문구를 바꾸고 싶으면 여기서 고치면 된다.
+  sections: {
+    projects: { title: '🗂️ Projects', sub: '직접 만든 것들' },
+    awards: { title: '🏅 Awards & Competitions', sub: '수상과 대회' },
+    leadership: { title: '🙌 Leadership & Community Activities', sub: '리더십과 커뮤니티 활동' },
+    education: { title: '📖 Education', sub: '학력' },
+  },
+
+  projects: [
+    {
+      id: 'p-1',
+      tab: 'SAIV',
+      title: '산업 현장의 위험을 CCTV가 먼저 알아채게.',
+      summary:
+        'SAIV(SafeAIVision)는 안전모·안전조끼 미착용과 화재·연기를 탐지해 관제 대시보드에 띄우는 시스템이에요. 제1회 Superb AI × BDAI Vision AI Hackathon에 개인으로 참가해 데이터 수집과 라벨링, 모델 실험, 웹 배포까지 직접 했고 최우수상(2위)을 받았어요.',
+      facts: [
+        { title: '최우수상 (2위)', desc: '제1회 Superb AI × BDAI Vision AI Hackathon · 2026.08 · 개인 참가' },
+        { title: 'mAP@50 0.837', desc: '안전장비 탐지 모델 6차 실험 결과 (RF-DETR Large)' },
+        { title: '학습 데이터 29,005장', desc: '96,888장 풀에서 출처별로 균등 샘플링' },
+        { title: '기획부터 배포까지 혼자', desc: '라벨링, 실험 10라운드, 대시보드 웹 배포' },
+      ],
+      actions: [
+        { label: '발표자료', href: 'https://github.com/NWBS-5919/LastSight/blob/main/docs/2026_SuperbAI_BDAI_%EB%B0%9C%ED%91%9C%EC%9E%90%EB%A3%8C_%EB%85%B8%EA%B3%A4%EB%85%B8%EA%B3%A4.pdf' },
+        { label: '라이브 데모', href: null },
+      ],
+      media: { type: 'image', src: null, hint: 'assets/images/saiv-dashboard.png', caption: '관제 대시보드 화면' },
+    },
+    {
+      id: 'p-2',
+      tab: 'Cafe Seats',
+      title: '카페 좌석의 장시간 점유를 자동으로 알려줍니다.',
+      summary:
+        'KHUDA 9기 Computer Vision 트랙의 3인 팀 프로젝트예요. CCTV 영상을 실시간으로 분석해 장시간 점유와 자리비움을 감지하고, 직원이 같은 기준으로 응대할 수 있게 도와줘요. 저는 좌석 상태·알림 판정 로직과 대시보드 화면을 맡았어요.',
+      facts: [
+        { title: '알림 우선순위 재설계', desc: '시간초과 > 시간임박 > 장기 자리비움 > 짐만 남음 순으로 판정' },
+        { title: '가려져도 찾는 감지', desc: 'YOLOv8 pose의 팔꿈치·손목 keypoint를 보조 기준점으로 추가' },
+        { title: '알림 기록 정확도', desc: '중복 기록과 확인(ACK) 누락 문제 수정' },
+        { title: '대시보드 UX', desc: '시간초과·장기 부재를 별도 창으로 강조 (React)' },
+      ],
+      actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/khuda-cv-seat-monitoring' }],
+      // 이미지 대신 좌석 상태 시뮬레이션을 보여준다.
+      media: { type: 'seat-demo', caption: '좌석 모니터 데모 · 실제 영상이 아닌 시뮬레이션' },
+    },
+    {
+      id: 'p-3',
+      tab: 'Housing',
+      title: '수도권 집값 기대는 합리적인가?',
+      summary:
+        'KHUDA 9기 토이 프로젝트 3팀에서 수도권 주택시장의 기대 형성 방식과 금리 인하의 전달 경로를 계량모형으로 분석했어요. 저는 산업생산지수 수집·전처리와 성장 대리변수 설계를 맡았고, 결과만 남아 있던 제출본을 누구나 다시 돌려볼 수 있는 분석 코드로 재구성했어요.',
+      facts: [
+        { title: '기대는 동태적으로 과잉반응', desc: '예측오차 평균은 0과 다르지 않지만(p = 0.57), AR(1) ≈ 0.98로 한 방향으로 오래 지속' },
+        { title: '금리 인하는 집값에 먼저', desc: '기준금리 0.25%p 인하 시 집값 12개월 누적 +3.13%p, 산업생산 −0.41%p' },
+        { title: 'OLS · Local Projection', desc: '2013~2026년 월별 KB·한국은행·통계청 데이터, Newey-West 표준오차' },
+        { title: '정책 함의', desc: '금리 인하기에는 LTV·DSR 같은 거시건전성 정책을 함께 써야 함' },
+      ],
+      actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/khuda-9th-Toy_Project' }],
+      media: {
+        type: 'image',
+        src: 'assets/images/housing-transmission.png',
+        hint: 'assets/images/housing-transmission.png',
+        caption: '기준금리 0.25%p 인하에 대한 집값과 산업생산의 반응',
+        fit: 'contain', // 그래프라서 잘리지 않게 전체를 보여준다
+      },
+    },
+  ],
+
+  awards: [
+    {
+      title: '제1회 Superb AI × BDAI Vision AI Hackathon',
+      result: '최우수상 (2위)',
+      date: '2026.08',
+      desc: 'SAIV, 산업 현장 안전 탐지 시스템 · 개인 참가',
+      icon: 'trophy',
+      tone: 'yellow',
+    },
+    {
+      title: '창원 빅데이터 공모전',
+      result: '대상 (1위)',
+      date: null, // 예: '2025.11'
+      desc: null, // 어떤 주제로 받았는지 한 줄
+      icon: 'trophy',
+      tone: 'red',
+    },
+  ],
+
+  leadership: [
+    {
+      title: 'KHUDA 9기',
+      role: 'YB · Computer Vision 트랙 수강',
+      period: '2026',
+      desc: '경희대학교 빅데이터 학회. CV 트랙 팀 프로젝트(카페 좌석 모니터링)와 토이 프로젝트 3팀(수도권 집값 분석)에 참여했어요.',
+      icon: 'people',
+      tone: 'blue',
+    },
+    {
+      title: 'KHUDA 10기',
+      role: 'OB · LLM 트랙 수강',
+      period: '2026',
+      desc: 'LLM 논문을 읽고 정리해 발표하고, 토이 프로젝트 2팀(WalkFit)에서 팀장을 맡고 있어요.',
+      icon: 'book',
+      tone: 'purple',
+    },
+  ],
+
+  education: [
+    {
+      school: '경희대학교',
+      major: '산업경영공학과',
+      period: '2023.03 —',
+      status: '재학 중',
+      desc: null, // 예: 주요 수강 과목, 학점 등
+    },
+    { school: '학력 추가', major: null, period: null, status: null, desc: '고등학교, 교환학생, 부트캠프 등', placeholder: true },
+  ],
+
+  playground: {
+    sub: '공부 밖에서 찍고 만든 것들.',
+    items: [
+      { src: null, hint: 'assets/images/playground-1.jpg', caption: '사진 1' },
+      { src: null, hint: 'assets/images/playground-2.jpg', caption: '사진 2' },
+      { src: null, hint: 'assets/images/playground-3.jpg', caption: '사진 3' },
+      { src: null, hint: 'assets/images/playground-4.jpg', caption: '사진 4' },
+    ],
+  },
+
+  about: {
+    then: '2023년 경희대학교 산업경영공학과에 입학했어요. 빅데이터 학회 KHUDA에서 9기 YB로 Computer Vision 트랙을 들으며 3인 팀으로 카페 좌석 모니터링 시스템을 만들었어요.',
+    now: '10기 OB로 LLM 트랙을 듣고 있어요. 혼자 나간 Vision AI 해커톤에서는 기획부터 배포까지 끝까지 해서 최우수상을 받았어요. 데이터 분석과 AI 모델링을 모두 다뤄보고 있어요.',
+    next: null, // 앞으로 하고 싶은 일. 채우면 "NEXT +"를 눌렀을 때 보인다.
+  },
+};
