@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>벌꿀오소리(RatelBot) 개인정보처리방침</title>
+<meta name="description" content="개인 비서 봇 벌꿀오소리(RatelBot)가 Google 데이터를 어떻게 쓰는지 설명합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+  :root { --ink: #1d1d1f; --muted: #6e6e73; --bg: #fbfbfd; --line: #e5e5ea; --link: #0a66c2; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f5f5f7; --muted: #a1a1a6; --bg: #111113; --line: #2c2c2e; --link: #6cb4ff; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.75 "Noto Sans KR", system-ui, sans-serif; word-break: keep-all; }
+  main { max-width: 720px; margin: 0 auto; padding: 56px 20px 80px; }
+  h1 { font-size: 28px; line-height: 1.3; margin: 0 0 8px; }
+  h2 { font-size: 19px; margin: 40px 0 8px; padding-top: 24px; border-top: 1px solid var(--line); }
+  p, li { margin: 6px 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  a { color: var(--link); }
+</style>
+</head>
+<body>
+<main>
+  <h1>벌꿀오소리(RatelBot) 개인정보처리방침</h1>
+  <p class="muted">시행일: 2026년 12월 3일 · 운영: 최용환 · <a href="./">홈페이지로</a></p>
+
+  <p>벌꿀오소리(RatelBot)는 최용환이 <b>본인만 쓰려고</b> 만든 텔레그램 개인 비서 봇입니다. 다른 사람에게 서비스하지 않으며, 봇은 허락된 한 사람의 텔레그램 대화에만 답합니다.</p>
+
+  <h2>1. 사용하는 Google 데이터</h2>
+  <ul>
+    <li><b>Google 캘린더 일정</b> (<code>calendar.events</code>): 일정을 보여 주고, 사용자가 요청하면 일정을 만들거나 고칩니다. 고치기·지우기는 사용자가 버튼으로 승인해야만 실행됩니다.</li>
+    <li><b>Gmail 메일</b> (<code>gmail.readonly</code>, 읽기 전용): 새 메일을 요약해 중요한 메일을 알려 줍니다. 메일을 보내거나, 지우거나, 바꾸지 않습니다.</li>
+  </ul>
+
+  <h2>2. 데이터를 쓰는 방법</h2>
+  <ul>
+    <li>위 데이터는 사용자 본인에게 일정·메일 알림과 답변을 주는 데에만 씁니다.</li>
+    <li>답변을 만들기 위해 필요한 내용(일정 제목·시간, 메일 요약에 필요한 본문 일부)은 Anthropic의 Claude API로 보내 처리합니다. 그 밖의 제3자에게 보내거나 팔지 않습니다.</li>
+    <li>광고, 사용자 분석, 다른 AI 모델 학습에 쓰지 않습니다.</li>
+    <li>Google API에서 받은 정보의 사용과 다른 앱으로의 전송은 <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API 서비스 사용자 데이터 정책</a>의 제한적 사용(Limited Use) 요구 사항을 따릅니다.</li>
+  </ul>
+
+  <h2>3. 보관</h2>
+  <ul>
+    <li>접근 토큰과 메일 요약·대화 기록은 운영자 본인의 컴퓨터(집 서버)에만 저장합니다. 외부 저장소나 공개 저장소에 올리지 않습니다.</li>
+    <li>캘린더 일정과 메일 원문은 Google에 그대로 있고, 봇은 필요할 때 읽어 옵니다.</li>
+  </ul>
+
+  <h2>4. 연결 끊기와 삭제</h2>
+  <p><a href="https://myaccount.google.com/permissions" rel="noopener">Google 계정의 타사 연결 관리</a>에서 언제든 연결을 끊을 수 있습니다. 연결을 끊으면 봇은 더 이상 데이터에 접근하지 못하며, 운영자 서버의 토큰과 저장된 요약은 운영자가 직접 지웁니다.</p>
+
+  <h2>5. 문의</h2>
+  <p>이 방침에 대한 문의는 <a href="https://github.com/NWBS-5919" rel="noopener">GitHub(NWBS-5919)</a>로 해 주세요.</p>
+</main>
+</body>
+</html>
