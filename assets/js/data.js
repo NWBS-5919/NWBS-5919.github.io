@@ -27,7 +27,7 @@ export default {
     line1: '최용환입니다.',
     line2: '직접 해보며 배웁니다.',
     highlight: '직접 해보며',
-    sub: '경희대학교 산업경영공학과에 다니고 있어요. 해커톤에 혼자 나가 최우수상을 받았고, 창원 빅데이터 공모전에서 대상을 받았어요. 빅데이터 학회 KHUDA에서 CV·LLM 트랙과 팀 프로젝트를 하고 있어요.',
+    sub: '경희대학교 산업경영공학과에 다니고 있어요. 해커톤에 혼자 나가 최우수상을 받았고, 창원 빅데이터 공모전에서 대상을 받았어요. 빅데이터 학회 KHUDA에서 CV 트랙과 팀 프로젝트를 했고, 요즘은 LLM 에이전트를 매일 쓰는 도구로 만들고 있어요.',
   },
 
   // 바탕화면 "지금 하는 것" 위젯
@@ -89,9 +89,39 @@ export default {
       ],
       actions: [
         { label: '발표자료', href: 'https://github.com/NWBS-5919/LastSight/blob/main/docs/2026_SuperbAI_BDAI_%EB%B0%9C%ED%91%9C%EC%9E%90%EB%A3%8C_%EB%85%B8%EA%B3%A4%EB%85%B8%EA%B3%A4.pdf' },
-        { label: '라이브 데모', href: null },
+        { label: '라이브 데모', href: 'https://lastsight-ai.onrender.com' },
       ],
       media: { type: 'image', src: null, hint: 'assets/images/saiv-dashboard.png', caption: '관제 대시보드 화면' },
+    },
+    {
+      id: 'p-4',
+      tab: 'Ratel Bot',
+      title: '텔레그램 하나로 하루를 챙기는 AI 비서.',
+      summary:
+        '일정·이동·메일·주식·공모전을 텔레그램 대화 하나로 묻고, 필요할 때 먼저 알림을 받는 개인 AI 비서예요. Claude API 위에 직접 설계했고, 2026년 11월부터 집 윈도우 PC에서 24시간 돌리며 매일 쓰고 있어요.',
+      facts: [
+        { title: '라우터로 분야 먼저 고르기', desc: '싼 모델(Haiku)이 분야를 고르고, 본 모델에는 그 분야의 지시문과 도구만 실음 (도구 28개)' },
+        { title: '판정은 코드가', desc: 'LLM은 조건별 충족·불충족·모름만 추출하고, 공모전 지원 자격의 최종 판정은 코드가 함' },
+        { title: '되돌릴 수 없는 일은 버튼으로', desc: '일정 삭제·수정은 사용자가 승인 버튼을 눌러야 실행, 한 번만 실행되고 60분 뒤 만료' },
+        { title: '테스트 196개', desc: '가짜 Claude 클라이언트로 도구 호출·라우팅·승인·경로 필터를 네트워크 없이 검증' },
+      ],
+      actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/Ratel_bot' }],
+      media: { type: 'image', src: null, hint: 'assets/images/ratel-bot.png', caption: '텔레그램 대화 화면' },
+    },
+    {
+      id: 'p-5',
+      tab: 'AI Office',
+      title: 'AI 직원 9명이 회의하고 실제로 일하는 사무실.',
+      summary:
+        '사장이 안건을 내면 필요한 부서만 회의실에 모여 의견을 내고, PM이 일을 나눠요. 승인하면 각 직원(Claude Code)이 격리된 작업 공간에서 실제로 일하고, QA를 통과한 결과만 사장에게 올라와요. 3D 사무실에서 직원들이 일하는 모습을 볼 수 있어요.',
+      facts: [
+        { title: '회의는 Claude API, 일은 Claude Code', desc: '부서 9개, 회의는 필요한 부서만 최대 5개' },
+        { title: '직원 격리', desc: '코드 직원은 작업마다 저장소 복사본과 샌드박스에서 일하고, 사장이 받기·빠꾸로 결정' },
+        { title: 'QA 게이트', desc: '결과물마다 QA 검토, 두 번 불합격하면 사장에게 질문으로 올라감' },
+        { title: '스킬 직접 제작', desc: '한국 광고법 점검(kr-marketing), 매체별 디자인 검증, 릴스 제작 스킬' },
+      ],
+      actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/ai-office' }],
+      media: { type: 'image', src: 'assets/images/ai-office.png', hint: 'assets/images/ai-office.png', caption: '3D 사무실 전경' },
     },
     {
       id: 'p-2',
@@ -108,6 +138,27 @@ export default {
       actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/khuda-cv-seat-monitoring' }],
       // 이미지 대신 좌석 상태 시뮬레이션을 보여준다.
       media: { type: 'seat-demo', caption: '좌석 모니터 데모 · 실제 영상이 아닌 시뮬레이션' },
+    },
+    {
+      id: 'p-6',
+      tab: 'Prompt Cost',
+      title: '엉성하게 물으면 AI는 얼마나 손해일까?',
+      summary:
+        '사람들이 AI에 엉성하게 물어서 치르는 대가를 재고, 질문의 결함을 보고 언제 다듬고 어느 모델을 쓸지 정하는 연구예요. 학부 2인 팀으로 대한산업공학회 2026 추계학술대회에서 포스터로 발표했어요.',
+      facts: [
+        { title: '심한 오타만 대가가 있다', desc: '한글 글자 20%에 오타를 넣으면 6개 모델 중 5개에서 정답률 −8~−19%p (p ≤ 0.022)' },
+        { title: '고치는 비용이 더 크다', desc: '질문 재작성은 비용을 +60~90% 늘리지만 정답률 이득은 유의하지 않음' },
+        { title: '실제 사람의 엉성함은 손해 없음', desc: '평소 말투 질문 60개의 오타율은 0~0.4%, 어느 모델에서도 유의한 손해 없음' },
+        { title: '설계', desc: 'GSM-Symbolic 한국어판, 변형 9개 × 행동 6개, McNemar + Holm 보정' },
+      ],
+      actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/llm-prompt-cost' }],
+      media: {
+        type: 'image',
+        src: 'assets/images/llm-typo.png',
+        hint: 'assets/images/llm-typo.png',
+        caption: '심한 오타(20%)가 모델별 정답률에 주는 영향',
+        fit: 'contain',
+      },
     },
     {
       id: 'p-3',
@@ -144,8 +195,8 @@ export default {
     {
       title: '창원 빅데이터 공모전',
       result: '대상 (1위)',
-      date: null, // 예: '2025.11'
-      desc: null, // 어떤 주제로 받았는지 한 줄
+      date: '2023',
+      desc: 'Graph 기반 농수산물류 플랫폼',
       icon: 'trophy',
       tone: 'red',
     },
@@ -161,10 +212,10 @@ export default {
       tone: 'blue',
     },
     {
-      title: 'KHUDA 10기',
-      role: 'OB · LLM 트랙 수강',
-      period: '2026',
-      desc: 'LLM 논문을 읽고 정리해 발표하고, 토이 프로젝트 2팀(WalkFit)에서 팀장을 맡고 있어요.',
+      title: '대한산업공학회 2026 추계학술대회',
+      role: '포스터 발표',
+      period: '2026.12',
+      desc: '엉성한 프롬프트의 대가를 측정한 연구를 학부 2인 팀으로 발표했어요.',
       icon: 'book',
       tone: 'purple',
     },
@@ -193,7 +244,7 @@ export default {
 
   about: {
     then: '2023년 경희대학교 산업경영공학과에 입학했어요. 빅데이터 학회 KHUDA에서 9기 YB로 Computer Vision 트랙을 들으며 3인 팀으로 카페 좌석 모니터링 시스템을 만들었어요.',
-    now: '10기 OB로 LLM 트랙을 듣고 있어요. 혼자 나간 Vision AI 해커톤에서는 기획부터 배포까지 끝까지 해서 최우수상을 받았어요. 데이터 분석과 AI 모델링을 모두 다뤄보고 있어요.',
+    now: '혼자 나간 Vision AI 해커톤에서는 기획부터 배포까지 끝까지 해서 최우수상을 받았어요. 요즘은 텔레그램 AI 비서와 AI 직원들이 일하는 가상 사무실처럼, LLM 에이전트를 실제로 매일 쓰는 도구로 만들고 있어요.',
     next: null, // 앞으로 하고 싶은 일. 채우면 "NEXT +"를 눌렀을 때 보인다.
   },
 };
