@@ -16,6 +16,8 @@ index.html              뼈대
 assets/css/style.css    스타일 (토큰은 :root)
 assets/js/data.js       모든 문구·링크·이미지 경로
 assets/js/main.js       렌더링·상호작용
+assets/js/room.js       첫 화면 3D 방 (three.js, importmap으로 CDN에서 불러옴)
+assets/models/ratel.glb 벌꿀오소리 모델 (흰 맨투맨, 동작 7개, Draco 압축)
 assets/js/lib.js        DOM 없는 순수 함수
 assets/js/logger.js     로거
 assets/images/          이미지 (README에 필요 목록)
@@ -38,4 +40,5 @@ scripts/                미리보기 변환 스크립트
 - 내용 수정은 data.js만 고친다. 모르는 링크는 null, 모르는 이미지는 src: null로 둔다 (화면에 "입력 필요/첨부 필요"로 표시됨).
 - 확인되지 않은 수치·수상 결과를 지어내지 않는다. SAIV 수치는 1차 제출 보고서 기준(PPE 6차 mAP@50 0.837 등).
 - 한글 줄바꿈은 body의 word-break: keep-all에 의존한다.
+- 첫 화면 3D 방의 가구 높이는 모델의 앉은 자세·타이핑 자세를 재서 room.js가 자동으로 맞춘다. 모델을 바꾸면 자리(SPOTS)만 확인하면 된다. 3D를 못 띄우면 data.room.fallback 그림이 나온다.
 - 프로젝트 폴더는 sticky로 겹쳐 쌓이므로, 페이지 안 링크는 main.js의 setupInPageLinks가 처리하고 폴더 앞의 .anchor가 실제 목적지다.

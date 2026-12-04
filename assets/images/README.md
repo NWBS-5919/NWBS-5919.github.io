@@ -14,4 +14,6 @@
 photo: { src: 'assets/images/profile.jpg', hint: 'assets/images/profile.jpg', caption: '프로필 사진' },
 ```
 
+`home-ratel.jpg`는 첫 화면 3D 방을 띄울 수 없을 때(WebGL 없음 등) 대신 보여주는 그림입니다.
+
 Project Nº2(카페 좌석)는 이미지 대신 좌석 상태 시뮬레이션이 그려지고, Project Nº3(수도권 집값)은 저장소의 결과 그래프 `housing-transmission.png`를 이미 넣어 두었습니다.

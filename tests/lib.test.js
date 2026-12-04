@@ -17,6 +17,11 @@ import {
   createInitialSeats,
   SEAT_RULES,
   dockScale,
+  pickNextActivity,
+  routeBetween,
+  yawToward,
+  stepToward,
+  lerpAngle,
 } from '../assets/js/lib.js';
 import data from '../assets/js/data.js';
 
@@ -138,7 +143,8 @@ test('formatDuration', () => {
 
 test('data.js: 필수 내용이 빠지지 않았다', () => {
   assert.ok(data.profile.name);
-  assert.ok(data.hero.line2.includes(data.hero.highlight), 'highlight는 line2 안의 단어여야 한다');
+  for (const k of ['desk', 'tv', 'bed', 'window', 'walk']) assert.ok(data.room.status[k], `room.status.${k}`);
+  assert.match(data.room.fallback, /^assets\/images\//);
   const ids = data.projects.map((p) => p.id);
   assert.equal(new Set(ids).size, ids.length, '프로젝트 id는 겹치면 안 된다');
   assert.ok(data.projects.some((p) => p.media.type === 'seat-demo'), '좌석 데모 프로젝트가 있어야 한다');
@@ -179,4 +185,41 @@ test('data.js: 독 도구 아이콘 파일이 모두 있다', async () => {
     assert.ok(existsSync(new URL(`../assets/icons/${t.slug}.svg`, import.meta.url)), `${t.slug}.svg`);
   }
   assert.ok(data.dockTools.some((t) => t.slug === 'claude') && data.dockTools.some((t) => t.slug === 'notion'));
+});
+
+test('pickNextActivity: 같은 행동을 연달아 고르지 않는다', () => {
+  const ids = ['desk', 'tv', 'bed'];
+  for (const r of [0, 0.4, 0.99]) assert.notEqual(pickNextActivity('tv', ids, () => r), 'tv');
+  assert.equal(pickNextActivity('desk', ids, () => 0), 'tv');
+  assert.equal(pickNextActivity(null, ids, () => 0.99), 'bed');
+  assert.equal(pickNextActivity('desk', ['desk'], () => 0.5), 'desk', '하나뿐이면 그대로');
+});
+
+test('routeBetween: 입구와 방 가운데를 거쳐 가고, 겹치는 점은 뺀다', () => {
+  const hub = { x: 0, z: 0 };
+  const a = { id: 'a', stand: { x: -3, z: -3 }, approach: { x: -1, z: -3 } };
+  const b = { id: 'b', stand: { x: 4, z: 2 }, approach: { x: 4, z: 2 } };
+  assert.deepEqual(routeBetween(a, b, hub), [{ x: -3, z: -3 }, { x: -1, z: -3 }, { x: 0, z: 0 }, { x: 4, z: 2 }]);
+  assert.equal(routeBetween(b, b, hub).length, 3, '같은 자리면 가운데만 들렀다 돌아온다');
+});
+
+test('yawToward: 모델 정면(+z) 기준 방향각', () => {
+  const o = { x: 0, z: 0 };
+  assert.equal(yawToward(o, { x: 0, z: 1 }), 0);
+  assert.ok(Math.abs(yawToward(o, { x: 1, z: 0 }) - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(Math.abs(yawToward(o, { x: 0, z: -1 })) - Math.PI) < 1e-9);
+});
+
+test('stepToward: 남은 거리보다 많이 가면 목표에서 멈춘다', () => {
+  assert.deepEqual(stepToward({ x: 0, z: 0 }, { x: 3, z: 4 }, 1), { x: 0.6, z: 0.8, arrived: false });
+  assert.deepEqual(stepToward({ x: 0, z: 0 }, { x: 3, z: 4 }, 5), { x: 3, z: 4, arrived: true });
+  assert.deepEqual(stepToward({ x: 1, z: 1 }, { x: 1, z: 1 }, 0), { x: 1, z: 1, arrived: true });
+});
+
+test('lerpAngle: 경계를 넘을 때 짧은 쪽으로 돈다', () => {
+  const a = Math.PI - 0.1, b = -Math.PI + 0.1;
+  const mid = lerpAngle(a, b, 0.5);
+  assert.ok(Math.abs(Math.abs(mid) - Math.PI) < 1e-9, `중간은 ±π여야 한다: ${mid}`);
+  assert.equal(lerpAngle(0, 1, 1), 1);
+  assert.equal(lerpAngle(0, 1, 0), 0);
 });

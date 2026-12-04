@@ -206,8 +206,7 @@ function clockWidget() {
  */
 function renderDesktop() {
   const p = getZonedParts(new Date());
-  const { hero, profile } = data;
-  const line2 = esc(hero.line2).replace(esc(hero.highlight), `<u>${esc(hero.highlight)}</u>`);
+  const { room, profile } = data;
 
   const icons = [
     { label: 'Projects', target: 'projects-top', kind: 'folder' },
@@ -218,9 +217,11 @@ function renderDesktop() {
   ];
 
   $('#desktop').innerHTML = `
-    <div class="desk-center">
-      <h1 class="desk-title">${esc(hero.line1)}<br>${line2}</h1>
-      <p class="desk-sub">${esc(hero.sub)}</p>
+    <div class="desk-room">
+      <div class="room-stage" id="roomStage" role="img" aria-label="${esc(room.label)}">
+        <span class="room-loading" aria-hidden="true">방 불러오는 중…</span>
+      </div>
+      <p class="room-status" aria-hidden="true"><span class="live">지금</span><span id="roomStatus">${esc(room.status.desk)}</span></p>
     </div>
 
     <div class="desk-widgets">
@@ -252,6 +253,33 @@ function renderDesktop() {
         .map((s) => `<span class="app" style="--tone:${esc(s.tone)}" tabindex="0" aria-label="${esc(s.name)}">${esc(s.short)}<em>${esc(s.name)}</em></span>`)
         .join('')}
     </div>`;
+}
+
+/**
+ * 바탕화면 가운데에 3D 방을 띄운다. three.js나 모델을 못 불러오면 그림으로 대신한다.
+ * @returns {void}
+ */
+function startRoom() {
+  const stage = $('#roomStage');
+  const status = $('#roomStatus');
+  if (!stage) return;
+  const fallback = (err) => {
+    log.warn('3D 방을 띄우지 못해 그림으로 대신합니다', err);
+    stage.classList.add('is-fallback');
+    stage.innerHTML = `<img src="${esc(data.room.fallback)}" alt="">`;
+    status.parentElement.hidden = true;
+  };
+  import('./room.js')
+    .then(({ mountRoom }) =>
+      mountRoom(stage, {
+        labels: data.room.status,
+        still: reduceMotion,
+        onStatus: (text) => {
+          status.textContent = text;
+        },
+      }),
+    )
+    .catch(fallback);
 }
 
 /**
@@ -768,6 +796,7 @@ function init() {
   try {
     renderMenubar();
     renderDesktop();
+    startRoom();
     renderProjects();
     renderAwards();
     renderLeadership();

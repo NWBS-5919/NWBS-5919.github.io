@@ -232,3 +232,82 @@ export function dockScale(distance, { max = 1.5, range = 150 } = {}) {
   const t = (1 + Math.cos((Math.PI * d) / range)) / 2; // 중심 1 → 가장자리 0
   return 1 + (max - 1) * t;
 }
+
+/* ------------------------------------------------------------ 3D 방 */
+
+/**
+ * @typedef {{x:number, z:number}} FloorPoint 바닥 위 좌표 (y는 쓰지 않는다)
+ * @typedef {{id:string, stand:FloorPoint, approach:FloorPoint}} RoomSpot
+ *   stand: 행동을 시작하는 자리, approach: 가구를 피해 그 자리로 들어가는 입구
+ */
+
+/**
+ * 지금과 다른 다음 행동을 고른다. 같은 행동이 연달아 나오지 않는다.
+ * @param {string|null} current 지금 행동 id (처음이면 null)
+ * @param {string[]} ids 고를 수 있는 행동 id 목록
+ * @param {() => number} [rand=Math.random] 0 이상 1 미만 난수 함수
+ * @returns {string} 다음 행동 id
+ */
+export function pickNextActivity(current, ids, rand = Math.random) {
+  const pool = ids.length > 1 ? ids.filter((id) => id !== current) : ids;
+  const i = Math.min(pool.length - 1, Math.floor(rand() * pool.length));
+  return pool[i];
+}
+
+/**
+ * 한 자리에서 다른 자리로 걸어갈 경로를 만든다.
+ * 지금 자리 → 그 입구 → 방 가운데(hub) → 목표 입구 → 목표 자리 순서로 가구를 피한다.
+ * 바로 이어지는 같은 점은 한 번만 넣는다.
+ * @param {RoomSpot} from 출발 자리
+ * @param {RoomSpot} to 도착 자리
+ * @param {FloorPoint} hub 방 가운데 빈 바닥
+ * @returns {FloorPoint[]} 지나갈 점 목록 (첫 점 = 출발 자리)
+ */
+export function routeBetween(from, to, hub) {
+  const pts = [from.stand, from.approach, hub, to.approach, to.stand];
+  const out = [];
+  for (const p of pts) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(last.x - p.x, last.z - p.z) > 1e-6) out.push({ x: p.x, z: p.z });
+  }
+  return out;
+}
+
+/**
+ * 한 점에서 다른 점을 바라보는 방향(y축 회전각)을 구한다. three.js에서 모델 정면은 +z다.
+ * @param {FloorPoint} from 서 있는 점
+ * @param {FloorPoint} to 바라볼 점
+ * @returns {number} 라디안 각도
+ */
+export function yawToward(from, to) {
+  return Math.atan2(to.x - from.x, to.z - from.z);
+}
+
+/**
+ * 목표 점을 향해 최대 maxDist만큼 움직인다.
+ * @param {FloorPoint} pos 지금 위치
+ * @param {FloorPoint} target 목표 위치
+ * @param {number} maxDist 이번에 갈 수 있는 거리 (0 이상)
+ * @returns {{x:number, z:number, arrived:boolean}} 새 위치와 도착 여부
+ */
+export function stepToward(pos, target, maxDist) {
+  const dx = target.x - pos.x;
+  const dz = target.z - pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d <= maxDist) return { x: target.x, z: target.z, arrived: true };
+  return { x: pos.x + (dx / d) * maxDist, z: pos.z + (dz / d) * maxDist, arrived: false };
+}
+
+/**
+ * 두 각도 사이를 가까운 쪽으로 돌아가며 보간한다. (-π~π 경계를 넘어도 짧은 쪽으로 돈다)
+ * @param {number} a 지금 각도 (라디안)
+ * @param {number} b 목표 각도 (라디안)
+ * @param {number} t 0~1 비율
+ * @returns {number} 보간한 각도
+ */
+export function lerpAngle(a, b, t) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
