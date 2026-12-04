@@ -19,7 +19,7 @@ export default {
     role: '경희대학교',
     school: '경희대학교',
     tagline: 'Not wind, but sunlight.',
-    photo: { src: null, hint: 'assets/images/profile.jpg', caption: '프로필 사진' },
+    photo: { src: 'assets/images/profile.jpg', hint: 'assets/images/profile.jpg', caption: '붕어빵을 들고 거울 셀카를 찍는 벌꿀오소리' },
   },
 
   // 바탕화면 가운데 3D 방. 벌꿀오소리가 돌아다니며 하는 일과 그때 보이는 상태 문구
