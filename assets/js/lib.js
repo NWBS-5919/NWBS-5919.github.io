@@ -311,3 +311,79 @@ export function lerpAngle(a, b, t) {
   if (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
+
+/**
+ * 앉은 자세의 몸 표면 점들에서 가구를 맞출 치수를 뽑는다. 좌표는 캐릭터 기준(정면 +z, 위 +y)이다.
+ * - seatY: 엉덩이 아래면 (좌석 윗면 높이)
+ * - backZ: 등 뒤쪽 끝 (등받이 앞면 위치, 보통 음수)
+ * - kneeZ: 무릎 앞쪽 끝
+ * - lapY: 허벅지 윗면 (책상 아래가 이보다 높아야 한다)
+ * @param {{x:number,y:number,z:number}[]} pts 몸 표면 점
+ * @param {{x:number,y:number,z:number}} hips 엉덩이 뼈 위치
+ * @returns {{seatY:number, backZ:number, kneeZ:number, lapY:number}} 치수
+ */
+export function seatedExtents(pts, hips) {
+  let seatY = Infinity;
+  for (const p of pts) {
+    if (Math.abs(p.x - hips.x) < 0.45 && p.z > hips.z - 0.45 && p.z < hips.z + 0.35 && p.y < hips.y && p.y > 0.1) {
+      seatY = Math.min(seatY, p.y);
+    }
+  }
+  if (!Number.isFinite(seatY)) seatY = hips.y - 0.3;
+  let backZ = Infinity, kneeZ = -Infinity, lapY = -Infinity;
+  for (const p of pts) {
+    if (p.y > seatY + 0.3 && p.y < seatY + 1.4) backZ = Math.min(backZ, p.z);
+    if (p.y > seatY && p.y < seatY + 0.6) kneeZ = Math.max(kneeZ, p.z);
+    if (p.z > hips.z + 0.15 && p.y < hips.y + 0.45) lapY = Math.max(lapY, p.y);
+  }
+  return {
+    seatY,
+    backZ: Number.isFinite(backZ) ? backZ : hips.z - 0.4,
+    kneeZ: Number.isFinite(kneeZ) ? kneeZ : hips.z + 0.6,
+    lapY: Number.isFinite(lapY) ? lapY : seatY + 0.25,
+  };
+}
+
+/**
+ * 선 자세의 몸 표면 점에서 등 두께를 잰다. 누웠을 때 매트리스에서 몸 중심까지 높이로 쓴다.
+ * 꼬리처럼 엉덩이보다 낮은 점은 빼고 몸통·머리만 본다.
+ * @param {{x:number,y:number,z:number}[]} pts 몸 표면 점
+ * @param {number} hipsY 엉덩이 뼈 높이
+ * @returns {number} 등 쪽 두께 (0 이상)
+ */
+export function backDepth(pts, hipsY) {
+  let minZ = 0;
+  for (const p of pts) if (p.y > hipsY) minZ = Math.min(minZ, p.z);
+  return minZ < 0 ? -minZ : 0;
+}
+
+/* ------------------------------------------------------- 휠로 창 넘기기 */
+
+/**
+ * 휠 한 번에 어디로 갈지 정한다. 창(구간) 안에 아직 못 본 내용이 화면 1/4 이상 남았으면 null을 돌려줘서 평소처럼 스크롤하게 한다.
+ * - 아래로: 지금 창의 끝까지 봤으면 다음 창의 시작으로
+ * - 위로: 지금 창의 시작에 있으면 이전 창으로 (이전 창이 화면보다 길면 그 끝이 보이는 위치로)
+ * @param {number[]} stops 각 창이 화면 맨 위에 오는 스크롤 위치
+ * @param {number} y 지금 스크롤 위치
+ * @param {number} view 한 화면에 보이는 높이
+ * @param {number} dir 아래면 양수, 위면 음수
+ * @param {number} maxY 최대 스크롤 위치
+ * @returns {number|null} 갈 스크롤 위치, 또는 평소대로 스크롤하면 null
+ */
+export function wheelTarget(stops, y, view, dir, maxY) {
+  const EPS = 4;
+  const s = [...new Set(stops.map((v) => Math.round(Math.min(Math.max(0, v), maxY))))].sort((a, b) => a - b);
+  if (!s.length || !dir) return null;
+  let i = 0;
+  for (let k = 0; k < s.length; k++) if (s[k] <= y + EPS) i = k;
+  const end = (k) => (k + 1 < s.length ? Math.max(s[k], s[k + 1] - view) : maxY);
+  // 남은 내용이 화면의 1/4보다 적으면 다 본 것으로 친다 (제목 줄 때문에 조금 긴 창도 한 번에 넘어가게)
+  const slack = Math.max(EPS, view * 0.25);
+  if (dir > 0) {
+    if (end(i) - y >= slack) return null;
+    return i + 1 < s.length ? s[i + 1] : null;
+  }
+  if (y - s[i] >= slack) return null;
+  if (i === 0) return null;
+  return end(i - 1);
+}

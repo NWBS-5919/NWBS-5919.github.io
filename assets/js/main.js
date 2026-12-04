@@ -17,6 +17,7 @@ import {
   formatDuration,
   createInitialSeats,
   dockScale,
+  wheelTarget,
 } from './lib.js';
 
 const log = createLogger('main');
@@ -274,6 +275,12 @@ function startRoom() {
       mountRoom(stage, {
         labels: data.room.status,
         still: reduceMotion,
+        sidePanels: () => {
+          if (!matchMedia('(min-width: 1281px)').matches) return { left: 0, right: 0 };
+          const left = $('.desk-widgets')?.getBoundingClientRect().right ?? 0;
+          const right = innerWidth - ($('.desk-icons')?.getBoundingClientRect().left ?? innerWidth);
+          return { left, right };
+        },
         onStatus: (text) => {
           status.textContent = text;
         },
@@ -786,6 +793,92 @@ function setupFolderStack() {
   document.fonts?.ready.then(fit);
 }
 
+/* ---------------------------------------------------- 휠로 창 넘기기 */
+
+const MENUBAR_H = 30;
+
+/**
+ * 휠로 넘길 창들의 시작 위치를 모은다: 첫 화면, 프로젝트 폴더 하나하나, 그 아래 섹션들.
+ * @returns {number[]} 스크롤 위치 목록
+ */
+function wheelStops() {
+  const els = [
+    ...document.querySelectorAll('.folders > .anchor:not(#projects-top)'),
+    ...['awards', 'leadership', 'education', 'playground', 'about', 'contact'].map((id) => document.getElementById(id)),
+  ].filter(Boolean);
+  return [0, ...els.map((el) => el.getBoundingClientRect().top + scrollY - MENUBAR_H)];
+}
+
+/**
+ * 마우스 휠을 한 번 굴리면 다음(또는 이전) 창이 화면에 딱 맞게 올라오게 한다.
+ * 창 안에 아직 못 본 내용이 있으면 평소처럼 스크롤한다.
+ * 트랙패드의 관성 스크롤은 한 번의 넘김으로 친다.
+ * @returns {void}
+ */
+function setupWheelPaging() {
+  const DURATION = 720;
+  let animating = false;
+  let lockUntil = 0;
+  let lastEvent = 0;
+  let needPause = false; // 넘긴 뒤에는 스크롤이 한 번 멈춰야 다음 넘김을 받는다 (트랙패드 관성 무시)
+  let acc = 0;
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  /**
+   * y 위치까지 부드럽게 스크롤한다.
+   * @param {number} y 목표 위치
+   * @returns {void}
+   */
+  const glide = (y) => {
+    if (reduceMotion) {
+      scrollTo({ top: y, behavior: 'instant' });
+      lockUntil = performance.now() + 250;
+      needPause = true;
+      return;
+    }
+    const from = scrollY;
+    const start = performance.now();
+    animating = true;
+    needPause = true;
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / DURATION);
+      scrollTo({ top: from + (y - from) * ease(t), behavior: 'instant' });
+      if (t < 1) requestAnimationFrame(step);
+      else {
+        animating = false;
+        lockUntil = performance.now() + 400;
+      }
+    };
+    requestAnimationFrame(step);
+  };
+
+  addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const now = performance.now();
+      const gap = now - lastEvent;
+      lastEvent = now;
+      if (gap > 250) needPause = false;
+      if (animating || needPause || now < lockUntil) {
+        e.preventDefault();
+        return;
+      }
+      const dir = Math.sign(e.deltaY);
+      const maxY = document.documentElement.scrollHeight - innerHeight;
+      const target = wheelTarget(wheelStops(), scrollY, innerHeight - MENUBAR_H, dir, maxY);
+      if (target === null) return;
+      e.preventDefault();
+      if (gap > 400) acc = 0;
+      acc += Math.abs(e.deltaY);
+      if (acc < 15) return;
+      acc = 0;
+      glide(target);
+    },
+    { passive: false },
+  );
+}
+
 /* -------------------------------------------------------------- 시작 */
 
 /**
@@ -810,6 +903,7 @@ function init() {
     startSeatDemo();
     setupFolderStack();
     setupInPageLinks();
+    setupWheelPaging();
     setupReveal();
     log.debug('렌더링 완료');
   } catch (err) {

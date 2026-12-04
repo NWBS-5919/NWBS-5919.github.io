@@ -22,6 +22,9 @@ import {
   yawToward,
   stepToward,
   lerpAngle,
+  seatedExtents,
+  backDepth,
+  wheelTarget,
 } from '../assets/js/lib.js';
 import data from '../assets/js/data.js';
 
@@ -222,4 +225,59 @@ test('lerpAngle: 경계를 넘을 때 짧은 쪽으로 돈다', () => {
   assert.ok(Math.abs(Math.abs(mid) - Math.PI) < 1e-9, `중간은 ±π여야 한다: ${mid}`);
   assert.equal(lerpAngle(0, 1, 1), 1);
   assert.equal(lerpAngle(0, 1, 0), 0);
+});
+
+test('seatedExtents: 엉덩이 아래·등·무릎·허벅지 위를 찾는다', () => {
+  const hips = { x: 0, y: 1.0, z: -0.2 };
+  const pts = [
+    { x: 0, y: 0.72, z: -0.3 }, // 엉덩이 아래
+    { x: 0.1, y: 0.8, z: 0.0 },
+    { x: 0, y: 1.4, z: -0.55 }, // 등
+    { x: 0, y: 0.95, z: 0.5 }, // 허벅지 위
+    { x: 0, y: 0.85, z: 0.7 }, // 무릎 앞
+    { x: 0, y: 0.05, z: 0.6 }, // 발 (엉덩이 아래면 후보에서 빠진다)
+  ];
+  const e = seatedExtents(pts, hips);
+  assert.equal(e.seatY, 0.72);
+  assert.equal(e.backZ, -0.55);
+  assert.equal(e.kneeZ, 0.7);
+  assert.equal(e.lapY, 0.95);
+});
+
+test('seatedExtents: 점이 없으면 뼈 위치로 어림한다', () => {
+  const e = seatedExtents([], { x: 0, y: 1, z: 0 });
+  assert.ok(Math.abs(e.seatY - 0.7) < 1e-9);
+  assert.ok(e.backZ < 0 && e.kneeZ > 0);
+});
+
+test('backDepth: 엉덩이보다 높은 점 중 가장 뒤쪽까지의 거리', () => {
+  const pts = [{ x: 0, y: 1.5, z: -0.4 }, { x: 0, y: 0.5, z: -1.2 }, { x: 0, y: 1.2, z: 0.5 }];
+  assert.equal(backDepth(pts, 1.0), 0.4, '꼬리(낮은 점)는 빼야 한다');
+  assert.equal(backDepth([], 1), 0);
+});
+
+test('wheelTarget: 창 끝에서 아래로 굴리면 다음 창, 시작에서 위로 굴리면 이전 창', () => {
+  const stops = [0, 800, 1600, 2400];
+  const view = 800, maxY = 3000;
+  assert.equal(wheelTarget(stops, 0, view, 1, maxY), 800);
+  assert.equal(wheelTarget(stops, 800, view, 1, maxY), 1600);
+  assert.equal(wheelTarget(stops, 800, view, -1, maxY), 0);
+  assert.equal(wheelTarget(stops, 0, view, -1, maxY), null, '맨 위에서는 더 갈 곳이 없다');
+  assert.equal(wheelTarget(stops, 2400, view, 1, maxY), null, '마지막 창은 평소대로 스크롤');
+});
+
+test('wheelTarget: 화면보다 긴 창은 끝까지 평소대로 스크롤한 뒤 넘어간다', () => {
+  const stops = [0, 800, 2000]; // 둘째 창 길이 1200 > 화면 800
+  const view = 800, maxY = 2600;
+  assert.equal(wheelTarget(stops, 800, view, 1, maxY), null, '아직 아래 내용이 남았다');
+  assert.equal(wheelTarget(stops, 900, view, 1, maxY), null);
+  assert.equal(wheelTarget(stops, 1100, view, 1, maxY), 2000, '남은 내용이 화면 1/4보다 적으면 넘어간다');
+  assert.equal(wheelTarget(stops, 1200, view, 1, maxY), 2000, '끝까지 봤으면 다음 창');
+  assert.equal(wheelTarget(stops, 2000, view, -1, maxY), 1200, '위로 가면 긴 창의 끝이 보이는 위치로');
+  assert.equal(wheelTarget(stops, 1000, view, -1, maxY), null, '긴 창 중간에서는 평소대로');
+});
+
+test('wheelTarget: 최대 스크롤보다 먼 창은 끝으로 모으고, 겹치는 위치는 하나로', () => {
+  assert.equal(wheelTarget([0, 800, 5000, 6000], 800, 800, 1, 1500), 1500);
+  assert.equal(wheelTarget([0, 800, 5000, 6000], 1500, 800, 1, 1500), null);
 });

@@ -1,6 +1,8 @@
 /**
- * 바탕화면 가운데의 3D 방.
+ * 첫 화면 전체를 채우는 3D 방.
  * 벌꿀오소리가 방을 돌아다니며 책상에서 코딩하고, 소파에서 TV를 보고, 침대에 누워 휴대폰을 보고, 창밖을 구경한다.
+ * 카메라는 방 안에서 캐릭터를 부드럽게 따라간다.
+ * 가구의 앉는 면·등받이·매트리스 높이는 캐릭터 자세마다 몸 표면 점을 재서 맞춘다 (몸이 가구에 파묻히지 않게).
  * three.js는 index.html의 importmap으로 CDN에서 불러온다.
  * @module room
  */
@@ -10,26 +12,26 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createLogger } from './logger.js';
-import { pickNextActivity, routeBetween, yawToward, stepToward, lerpAngle } from './lib.js';
+import { pickNextActivity, routeBetween, yawToward, stepToward, lerpAngle, seatedExtents, backDepth } from './lib.js';
 
 const log = createLogger('room');
 
 const MODEL_URL = 'assets/models/ratel.glb';
 const DRACO_URL = 'https://www.gstatic.com/draco/versioned/decoders/1.5.7/';
 
-/** 방 크기 (모델 키 ≈ 2) */
-const ROOM = { x0: -6, x1: 6, z0: -4.5, z1: 4.5, wallH: 3.7, wallT: 0.28 };
+/** 방 크기. 앞쪽(+z)은 카메라 뒤까지 바닥과 옆벽이 이어진다. */
+const ROOM = { x0: -6.5, x1: 6.5, z0: -4.5, zFront: 13, wallH: 7 };
 
 /** 가구·벽 색 */
 const C = {
   floor: '#e2c49c',
   plank: '#d4b38a',
   wall: '#f6efe4',
-  wallSide: '#efe5d6',
-  base: '#c9ab84',
+  wallSide: '#f1e7d8',
   oak: '#d8b98e',
   oakDark: '#b8966c',
   chair: '#5b7fa6',
+  metal: '#8e8a82',
   sofa: '#8fb3a0',
   sofaDark: '#7a9d8a',
   rug: '#f1d9a7',
@@ -39,7 +41,6 @@ const C = {
   tv: '#2a2d33',
   pot: '#d98b62',
   leaf: '#6f9a5b',
-  sky: '#bfe0f5',
   frame: '#ffffff',
   laptop: '#c9ccd2',
   phone: '#2b2e35',
@@ -47,23 +48,18 @@ const C = {
 
 /** 캐릭터 크기 배율 (원래 키 ≈ 2) */
 const SCALE = 1.2;
+/** 의자·소파 좌석 윗면 높이. 다리가 짧아 앉는 동작이 바닥 가까이 내려가므로, 앉을 때 몸을 이만큼 올린다 */
+const SEAT_TOP = 0.5;
 /** 걸음 속도 (단위/초) */
 const WALK_SPEED = 1.8;
 /** 행동별로 머무는 시간 (초) */
-const STAY = { desk: 11, tv: 9, bed: 9, window: 5 };
+const STAY = { desk: 12, tv: 10, bed: 10, window: 5 };
 /** 방 가운데 빈 바닥: 자리 사이를 오갈 때 지나는 점 */
-const HUB = { x: 0.6, z: 0.9 };
-
-/**
- * 행동 자리. stand: 행동을 시작하는 위치, approach: 가구를 피해 들어가는 입구, face: 바라보는 각도.
- * @type {Record<string, {id:string, stand:{x:number,z:number}, approach:{x:number,z:number}, face:number}>}
- */
-const SPOTS = {
-  desk: { id: 'desk', stand: { x: -3.2, z: -3.05 }, approach: { x: -1.3, z: -3.1 }, face: 0 },
-  tv: { id: 'tv', stand: { x: -4.4, z: 3.0 }, approach: { x: -3.3, z: 1.7 }, face: Math.PI / 2 },
-  bed: { id: 'bed', stand: { x: 3.0, z: -1.55 }, approach: { x: 3.0, z: -1.2 }, face: Math.PI },
-  window: { id: 'window', stand: { x: 0.1, z: -3.3 }, approach: { x: 0.3, z: -2.2 }, face: Math.PI },
-};
+const HUB = { x: 0.6, z: 0.8 };
+/** 카메라가 캐릭터를 따라갈 때 허용하는 범위 (벽 밖이 보이지 않게) */
+const FOCUS_BOX = { x0: -3.0, x1: 3.7, z0: -2.4, z1: 2.2 };
+/** 카메라 위치 = 초점 + 이 값 */
+const CAM_OFFSET = new THREE.Vector3(2.4, 3.9, 8.2);
 
 /* ------------------------------------------------------------ 작은 도구 */
 
@@ -73,7 +69,7 @@ const SPOTS = {
  * @param {number} w 가로(x)
  * @param {number} h 높이(y)
  * @param {number} d 깊이(z)
- * @param {string|THREE.Material} color 색 또는 재질
+ * @param {string} color 색
  * @param {number} x 중심 x
  * @param {number} y 바닥면 y
  * @param {number} z 중심 z
@@ -81,9 +77,11 @@ const SPOTS = {
  * @returns {THREE.Mesh} 만든 상자
  */
 function box(parent, w, h, d, color, x, y, z, r = 0.06) {
-  const rr = Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
-  const mat = typeof color === 'string' ? new THREE.MeshStandardMaterial({ color, roughness: 0.85 }) : color;
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.max(0.001, rr)), mat);
+  const rr = Math.max(0.001, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+  const m = new THREE.Mesh(
+    new RoundedBoxGeometry(w, h, d, 3, rr),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.85 }),
+  );
   m.position.set(x, y + h / 2, z);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -181,9 +179,11 @@ function codeTexture() {
 
 /**
  * 나무 바닥 질감.
+ * @param {number} rx 가로 반복 수
+ * @param {number} rz 세로 반복 수
  * @returns {THREE.CanvasTexture} 질감
  */
-function floorTexture() {
+function floorTexture(rx, rz) {
   const t = canvasTexture(512, 512, (g) => {
     g.fillStyle = C.floor;
     g.fillRect(0, 0, 512, 512);
@@ -196,43 +196,21 @@ function floorTexture() {
     }
   });
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(2, 1.5);
+  t.repeat.set(rx, rz);
+  t.anisotropy = 4;
   return t;
 }
 
-/* --------------------------------------------------------- 캐릭터 준비 */
-
 /**
- * 동작 하나를 끝 프레임(또는 지정 시각)에 세워 두고 뼈 위치를 잰다.
- * @param {THREE.AnimationMixer} mixer 믹서
- * @param {THREE.AnimationAction} action 잴 동작
- * @param {number} time 잴 시각(초)
- * @param {THREE.Object3D} root 캐릭터 최상위 그룹
- * @param {THREE.Object3D[]} bones 잴 뼈들 (평균 위치를 돌려준다)
- * @returns {THREE.Vector3} root 기준 평균 위치
+ * 캐릭터 기준 좌표를 y축 회전과 위치로 방 좌표로 옮긴다.
+ * @param {{x:number, z:number}} o 캐릭터 기준 xz
+ * @param {number} yaw 캐릭터가 바라보는 각도
+ * @param {{x:number, z:number}} at 캐릭터 위치
+ * @returns {{x:number, z:number}} 방 좌표
  */
-function measure(mixer, action, time, root, bones) {
-  mixer.stopAllAction();
-  action.reset().play();
-  action.time = time;
-  mixer.update(0);
-  root.updateMatrixWorld(true);
-  const sum = new THREE.Vector3();
-  const v = new THREE.Vector3();
-  for (const b of bones) sum.add(b.getWorldPosition(v));
-  mixer.stopAllAction();
-  return root.worldToLocal(sum.divideScalar(bones.length));
-}
-
-/**
- * y축 회전을 적용한 xz 오프셋.
- * @param {{x:number, z:number}} o 오프셋
- * @param {number} yaw 회전각
- * @returns {{x:number, z:number}} 돌린 오프셋
- */
-function rotXZ(o, yaw) {
+function toWorld(o, yaw, at) {
   const c = Math.cos(yaw), s = Math.sin(yaw);
-  return { x: o.x * c + o.z * s, z: -o.x * s + o.z * c };
+  return { x: at.x + o.x * c + o.z * s, z: at.z - o.x * s + o.z * c };
 }
 
 /* ------------------------------------------------------------- 방 꾸미기 */
@@ -243,28 +221,28 @@ function rotXZ(o, yaw) {
  * @returns {void}
  */
 function buildShell(scene) {
-  const { x0, x1, z0, z1, wallH, wallT } = ROOM;
-  const W = x1 - x0, D = z1 - z0;
-  // 받침과 바닥
-  box(scene, W + 0.5, 0.5, D + 0.5, C.base, (x0 + x1) / 2 - 0.1, -0.5, (z0 + z1) / 2 - 0.1, 0.2);
+  const { x0, x1, z0, zFront, wallH } = ROOM;
+  const W = x1 - x0, D = zFront - z0;
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
-    new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ map: floorTexture(W / 5, D / 5), roughness: 0.9 }),
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set((x0 + x1) / 2, 0.001, (z0 + z1) / 2);
+  floor.position.set((x0 + x1) / 2, 0, (z0 + zFront) / 2);
   floor.receiveShadow = true;
   scene.add(floor);
-  // 뒷벽, 왼쪽 벽
-  box(scene, W + wallT, wallH, wallT, C.wall, (x0 + x1) / 2 - wallT / 2, 0, z0 - wallT / 2, 0.04);
-  box(scene, wallT, wallH, D, C.wallSide, x0 - wallT / 2, 0, (z0 + z1) / 2, 0.04);
+  // 벽 세 면 (뒤·왼쪽·오른쪽)
+  box(scene, W + 0.6, wallH, 0.3, C.wall, (x0 + x1) / 2, 0, z0 - 0.15, 0.02);
+  box(scene, 0.3, wallH, D, C.wallSide, x0 - 0.15, 0, (z0 + zFront) / 2, 0.02);
+  box(scene, 0.3, wallH, D, C.wallSide, x1 + 0.15, 0, (z0 + zFront) / 2, 0.02);
   // 걸레받이
   box(scene, W, 0.16, 0.06, C.oakDark, (x0 + x1) / 2, 0, z0 + 0.03, 0.02);
-  box(scene, 0.06, 0.16, D, C.oakDark, x0 + 0.03, 0, (z0 + z1) / 2, 0.02);
+  box(scene, 0.06, 0.16, D, C.oakDark, x0 + 0.03, 0, (z0 + zFront) / 2, 0.02);
+  box(scene, 0.06, 0.16, D, C.oakDark, x1 - 0.03, 0, (z0 + zFront) / 2, 0.02);
 
   // 창문 (뒷벽 가운데)
-  const wx = 0.15, wy = 1.5, ww = 2.2, wh = 1.7;
-  box(scene, ww + 0.2, wh + 0.2, 0.08, C.frame, wx, wy - 0.1, z0 + 0.04, 0.04);
+  const wx = -0.2, wy = 1.6, ww = 2.4, wh = 1.9;
+  box(scene, ww + 0.22, wh + 0.22, 0.08, C.frame, wx, wy - 0.11, z0 + 0.04, 0.04);
   const sky = canvasTexture(128, 128, (g) => {
     const gr = g.createLinearGradient(0, 0, 0, 128);
     gr.addColorStop(0, '#9fd0f0');
@@ -281,32 +259,32 @@ function buildShell(scene) {
   scene.add(pane);
   box(scene, 0.07, wh, 0.05, C.frame, wx, wy, z0 + 0.11, 0.02);
   box(scene, ww, 0.07, 0.05, C.frame, wx, wy + wh / 2 - 0.035, z0 + 0.11, 0.02);
-  box(scene, ww + 0.3, 0.08, 0.28, C.frame, wx, wy - 0.12, z0 + 0.14, 0.03); // 창턱
-  plant(scene, wx + 0.75, z0 + 0.18, 0.42, wy - 0.04);
+  box(scene, ww + 0.3, 0.08, 0.3, C.frame, wx, wy - 0.12, z0 + 0.15, 0.03); // 창턱
+  plant(scene, wx + 0.8, z0 + 0.18, 0.42, wy - 0.04);
 
-  // 책상 위 벽에 붙은 코드 포스터
+  // 책상 위 코드 포스터
   const poster = canvasTexture(128, 160, (g) => {
     g.fillStyle = '#2f3a4f';
     g.fillRect(0, 0, 128, 160);
-    g.strokeStyle = '#f2c45a';
     g.lineWidth = 10;
     g.lineCap = 'round';
     g.lineJoin = 'round';
+    g.strokeStyle = '#f2c45a';
     g.beginPath(); g.moveTo(44, 56); g.lineTo(24, 80); g.lineTo(44, 104); g.stroke();
     g.beginPath(); g.moveTo(84, 56); g.lineTo(104, 80); g.lineTo(84, 104); g.stroke();
     g.strokeStyle = '#7fd1b9';
     g.beginPath(); g.moveTo(72, 50); g.lineTo(56, 110); g.stroke();
   });
-  const pm = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.12), new THREE.MeshStandardMaterial({ map: poster, roughness: 0.8 }));
-  pm.position.set(-3.6, 2.55, z0 + 0.02);
+  const pm = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.18), new THREE.MeshStandardMaterial({ map: poster, roughness: 0.8 }));
+  pm.position.set(-3.6, 2.9, z0 + 0.02);
   scene.add(pm);
-  // 왼쪽 벽 액자 두 개
-  [[-0.6, '#f28b82'], [0.5, '#8ab4f8']].forEach(([dz, col], i) => {
-    box(scene, 0.06, 0.8, 0.66, C.frame, x0 + 0.04, 2.35 + i * 0.2, 0.6 + dz, 0.02);
-    box(scene, 0.03, 0.62, 0.48, col, x0 + 0.08, 2.44 + i * 0.2, 0.6 + dz, 0.01);
+  // 오른쪽 벽 액자 (침대 위)
+  [[-0.9, '#f28b82'], [0.2, '#8ab4f8']].forEach(([dz, col], i) => {
+    box(scene, 0.06, 0.8, 0.66, C.frame, x1 - 0.04, 2.3 + i * 0.25, -3.0 + dz, 0.02);
+    box(scene, 0.03, 0.62, 0.48, col, x1 - 0.08, 2.39 + i * 0.25, -3.0 + dz, 0.01);
   });
-  // 책장 (왼쪽 벽, 소파와 책상 사이)
-  const bx = x0 + 0.35, bz = -0.6;
+  // 책장 (왼쪽 벽)
+  const bx = x0 + 0.35, bz = -2.4;
   box(scene, 0.6, 2.1, 1.3, C.oak, bx, 0, bz, 0.04);
   const bookCols = ['#f28b82', '#8ab4f8', '#f2c45a', '#7fd1b9', '#c3a6ff', '#ffffff'];
   [0.45, 1.15].forEach((sy, row) => {
@@ -319,13 +297,38 @@ function buildShell(scene) {
   plant(scene, bx, bz, 0.4, 2.1);
 
   // 러그, 화분
-  const rug = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.03, 48), new THREE.MeshStandardMaterial({ color: C.rug, roughness: 1 }));
-  rug.scale.set(1.25, 1, 0.85);
-  rug.position.set(HUB.x + 0.2, 0.016, HUB.z + 0.5);
+  const rug = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 0.03, 48), new THREE.MeshStandardMaterial({ color: C.rug, roughness: 1 }));
+  rug.scale.set(1.3, 1, 0.85);
+  rug.position.set(HUB.x + 0.2, 0.016, HUB.z + 0.4);
   rug.receiveShadow = true;
   scene.add(rug);
-  plant(scene, x1 - 0.55, z1 - 0.7, 0.9);
-  plant(scene, -1.7, z0 + 0.45, 0.75);
+  plant(scene, x1 - 0.6, 2.4, 0.95);
+  plant(scene, x0 + 0.55, 1.9, 0.8);
+  plant(scene, x0 + 0.55, z0 + 0.55, 0.85);
+  plant(scene, 1.45, z0 + 0.45, 0.7);
+}
+
+/* ---------------------------------------------------------- 몸 표면 재기 */
+
+/**
+ * 지금 자세에서 캐릭터 몸 표면 점들을 root 기준 좌표로 모은다.
+ * @param {THREE.SkinnedMesh} mesh 캐릭터 메쉬
+ * @param {THREE.Object3D} root 캐릭터 최상위 그룹
+ * @param {number} [step=3] 몇 개마다 하나씩 볼지
+ * @returns {{x:number,y:number,z:number}[]} 점 목록
+ */
+function sampleBody(mesh, root, step = 3) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const n = mesh.geometry.attributes.position.count;
+  const v = new THREE.Vector3();
+  const out = [];
+  for (let i = 0; i < n; i += step) {
+    mesh.getVertexPosition(i, v);
+    v.applyMatrix4(mesh.matrixWorld).applyMatrix4(inv);
+    out.push({ x: v.x, y: v.y, z: v.z });
+  }
+  return out;
 }
 
 /* ---------------------------------------------------------------- 시작 */
@@ -333,50 +336,50 @@ function buildShell(scene) {
 /**
  * 3D 방을 container 안에 띄운다.
  * @param {HTMLElement} container 캔버스를 넣을 요소
- * @param {{labels: Record<string,string>, onStatus?: (text:string) => void, still?: boolean}} opts
- *   labels: 행동 id → 상태 문구, onStatus: 상태가 바뀔 때 부름, still: true면 움직이지 않는 한 장면만 그림
+ * @param {{labels: Record<string,string>, onStatus?: (text:string) => void, still?: boolean, sidePanels?: () => {left:number, right:number}}} opts
+ *   labels: 행동 id → 상태 문구, onStatus: 상태가 바뀔 때 부름, still: true면 움직이지 않는 한 장면만 그림,
+ *   sidePanels: 화면 양옆을 가리는 위젯 폭(px). 캐릭터가 그 사이 가운데에 보이도록 화면을 민다.
  * @returns {Promise<void>} 모델을 다 불러오면 끝난다. 실패하면 거부된다.
  */
-export async function mountRoom(container, { labels, onStatus = () => {}, still = false }) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }) }) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setClearColor('#f6efe4');
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
-  const camDir = new THREE.Vector3(1, 0.82, 1.08).normalize();
-  const target = new THREE.Vector3(-0.2, 1.3, 0);
-  camera.position.copy(target).addScaledVector(camDir, 40);
-  camera.lookAt(target);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
 
-  scene.add(new THREE.HemisphereLight('#ffffff', '#d9c4a5', 1.9));
-  const sun = new THREE.DirectionalLight('#fff4e0', 2.4);
-  sun.position.set(6, 12, 8);
+  scene.add(new THREE.HemisphereLight('#ffffff', '#d9c4a5', 1.7));
+  const sun = new THREE.DirectionalLight('#fff4e0', 2.3);
+  sun.position.set(5, 11, 9);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
-  sun.shadow.bias = -0.0005;
+  sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun);
+  const windowLight = new THREE.PointLight('#dff1ff', 4, 9, 1.4);
+  windowLight.position.set(-0.2, 2.6, ROOM.z0 + 1.2);
+  scene.add(windowLight);
 
   buildShell(scene);
 
-  /** 창 크기에 맞춰 방 전체가 보이도록 카메라를 맞춘다. */
+  /** 화면 크기에 맞춰 카메라 비율과 옆 위젯만큼 민 화면을 맞춘다. */
   function resize() {
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
     renderer.setSize(w, h, false);
-    const aspect = w / h;
-    const halfH = Math.max(5.85, 8.4 / aspect);
-    camera.left = -halfH * aspect;
-    camera.right = halfH * aspect;
-    camera.top = halfH;
-    camera.bottom = -halfH;
+    camera.aspect = w / h;
+    camera.fov = camera.aspect < 1 ? 48 : 36;
+    const { left, right } = sidePanels();
+    const shift = (left - right) / 2;
+    if (shift) camera.setViewOffset(w, h, -shift, 0, w, h);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
   resize();
-  new ResizeObserver(resize).observe(container);
 
   // ----- 캐릭터
   const draco = new DRACOLoader().setDecoderPath(DRACO_URL);
@@ -385,11 +388,13 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   const tilt = new THREE.Group();
   const model = gltf.scene;
   model.position.y = 1.0;
+  let body = null;
   model.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.frustumCulled = false;
     }
+    if (o.isSkinnedMesh) body = o;
   });
   tilt.add(model);
   tilt.scale.setScalar(SCALE);
@@ -407,80 +412,121 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   }
   const sitDur = clips.StandToSit.duration;
 
-  // 앉은 자세의 엉덩이, 타이핑 자세의 손 위치를 재서 가구를 맞춘다
-  const sitHips = measure(mixer, act.StandToSit, sitDur - 0.01, root, [hips]);
-  const typeHands = measure(mixer, act.Typing, 1.2, root, [lHand, rHand]);
-  log.debug('자세 측정', sitHips, typeHands);
-  const seatTop = Math.max(0.55, sitHips.y - 0.3);
+  /**
+   * 한 동작의 한 순간으로 캐릭터를 세우고 몸 치수를 잰다. (root는 원점, 정면 +z)
+   * @param {string} name 동작 이름
+   * @param {number} time 시각(초)
+   * @returns {{pts: {x:number,y:number,z:number}[], hips: THREE.Vector3, hands: THREE.Vector3}} 몸 표면 점과 뼈 위치
+   */
+  function poseAt(name, time) {
+    mixer.stopAllAction();
+    act[name].reset().play();
+    act[name].time = time;
+    mixer.update(0);
+    root.updateMatrixWorld(true);
+    const local = (b) => root.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+    const out = {
+      pts: sampleBody(body, root),
+      hips: local(hips),
+      hands: local(lHand).add(local(rHand)).multiplyScalar(0.5),
+    };
+    mixer.stopAllAction();
+    return out;
+  }
+  const typing = poseAt('Typing', 1.2);
+  const seatedT = seatedExtents(typing.pts, typing.hips);
+  const sitting = poseAt('SittingIdle', 0.5);
+  const seatedS = seatedExtents(sitting.pts, sitting.hips);
+  const lying = poseAt('LiePhone', 0);
+  const lieDepth = backDepth(lying.pts, lying.hips.y);
+  log.debug('몸 치수', JSON.stringify({ seatedT, seatedS, lieDepth, typingHips: typing.hips, sittingHips: sitting.hips, hands: typing.hands }));
 
-  // 책상과 의자
-  const desk = SPOTS.desk;
-  const chairAt = rotXZ(sitHips, desk.face);
-  const cx = desk.stand.x + chairAt.x, cz = desk.stand.z + chairAt.z;
-  box(scene, 0.95, 0.12, 0.9, C.chair, cx, seatTop - 0.12, cz, 0.06);
-  box(scene, 0.95, 1.0, 0.14, C.chair, cx, seatTop - 0.05, cz - 0.42, 0.06);
-  cyl(scene, 0.06, 0.06, seatTop - 0.12, '#8e8a82', cx, 0, cz);
-  cyl(scene, 0.4, 0.4, 0.06, '#8e8a82', cx, 0, cz);
-  const deskTop = Math.max(seatTop + 0.35, typeHands.y - 0.1);
-  const deskNear = desk.stand.z + typeHands.z - 0.35;
-  const deskD = 1.15, deskX = desk.stand.x + typeHands.x;
-  box(scene, 2.5, 0.1, deskD, C.oak, deskX, deskTop - 0.1, deskNear + deskD / 2, 0.04);
-  [[-1.15, -0.5], [1.15, -0.5], [-1.15, 0.5], [1.15, 0.5]].forEach(([dx, dz]) =>
-    box(scene, 0.09, deskTop - 0.1, 0.09, C.oakDark, deskX + dx, 0, deskNear + deskD / 2 + dz * 0.9, 0.02));
-  // 노트북: 손 앞에 키보드, 그 너머에 화면
-  const lapZ = desk.stand.z + typeHands.z + 0.05;
-  box(scene, 0.95, 0.04, 0.62, C.laptop, deskX, deskTop, lapZ, 0.03);
+  // ----- 책상 (뒷벽 왼쪽, 카메라 쪽을 보고 앉음)
+  // 서 있는 채로 책상에 붙으면 몸이 상판에 박히므로, 떨어져 앉은 뒤 의자째 당겨 붙는다
+  const deskFace = 0;
+  const raiseT = SEAT_TOP - seatedT.seatY;
+  const scoot = 0.45;
+  const deskD = 1.0, deskW = 2.6, deskX = -3.4;
+  const deskIn = { x: deskX - typing.hands.x, z: ROOM.z0 + 0.32 + scoot - seatedT.backZ };
+  const deskOut = { x: deskIn.x, z: deskIn.z - scoot };
+  const handsW = toWorld(typing.hands, deskFace, deskIn);
+  const deskNear = handsW.z - 0.3; // 손이 상판 앞 끝에서 0.3 안쪽에 온다
+  const deskTop = typing.hands.y + raiseT - 0.07;
+  box(scene, deskW, 0.09, deskD, C.oak, deskX, deskTop - 0.09, deskNear + deskD / 2, 0.04);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) =>
+    box(scene, 0.09, deskTop - 0.09, 0.09, C.oakDark, deskX + sx * (deskW / 2 - 0.1), 0, deskNear + deskD / 2 + sz * (deskD / 2 - 0.1), 0.02));
+  // 노트북: 손 밑에 키보드, 그 너머(카메라 쪽)에 화면이 캐릭터를 본다
+  const lapZ = handsW.z + 0.12;
+  box(scene, 0.95, 0.035, 0.6, C.laptop, handsW.x, deskTop, lapZ, 0.03);
   const lid = new THREE.Group();
-  lid.position.set(deskX, deskTop + 0.04, lapZ + 0.3);
-  lid.rotation.x = -0.22;
+  lid.position.set(handsW.x, deskTop + 0.035, lapZ + 0.29);
+  lid.rotation.x = 0.2;
   scene.add(lid);
-  box(lid, 0.95, 0.66, 0.035, C.laptop, 0, 0, 0, 0.03);
+  box(lid, 0.95, 0.64, 0.035, C.laptop, 0, 0, 0, 0.03);
   const code = codeTexture();
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.56), new THREE.MeshBasicMaterial({ map: code }));
-  screen.position.set(0, 0.33, -0.02);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.55), new THREE.MeshBasicMaterial({ map: code }));
+  screen.position.set(0, 0.32, -0.02);
   screen.rotation.y = Math.PI;
   lid.add(screen);
   const sticker = new THREE.Mesh(new THREE.CircleGeometry(0.09, 24), new THREE.MeshStandardMaterial({ color: C.blanket }));
-  sticker.position.set(0.18, 0.4, 0.02);
+  sticker.position.set(0.2, 0.42, 0.02);
   lid.add(sticker);
-  cyl(scene, 0.09, 0.08, 0.2, '#ffffff', deskX + 0.9, deskTop, lapZ - 0.05); // 머그컵
+  cyl(scene, 0.09, 0.08, 0.2, '#ffffff', handsW.x + 0.85, deskTop, lapZ - 0.05); // 머그컵
+  plant(scene, deskX - 1.0, deskNear + 0.55, 0.35, deskTop);
 
-  // 소파와 TV
-  const tv = SPOTS.tv;
-  const sofaAt = rotXZ(sitHips, tv.face);
-  const sx = tv.stand.x + sofaAt.x, sz = tv.stand.z + sofaAt.z;
-  const sofaBack = ROOM.x0 + 0.05;
-  const seatFront = sx + 0.5;
-  const sofaW = 2.6;
-  box(scene, seatFront - sofaBack, seatTop - 0.18, sofaW, C.sofaDark, (seatFront + sofaBack) / 2, 0, sz, 0.12);
-  box(scene, seatFront - sofaBack - 0.35, 0.2, sofaW - 0.5, C.sofa, (seatFront + sofaBack + 0.35) / 2, seatTop - 0.2, sz, 0.1);
-  box(scene, 0.38, 1.25, sofaW, C.sofa, sofaBack + 0.19, seatTop - 0.2, sz, 0.14);
-  [-1, 1].forEach((s) => box(scene, seatFront - sofaBack, 0.62, 0.28, C.sofaDark, (seatFront + sofaBack) / 2, seatTop - 0.2, sz + s * (sofaW / 2 - 0.14), 0.12));
-  box(scene, 0.22, 0.45, 0.45, C.blanket, sofaBack + 0.48, seatTop, sz + 0.85, 0.1); // 쿠션
-  const tvX = -1.0;
-  box(scene, 0.75, 0.62, 2.0, C.oak, tvX, 0, sz, 0.05);
-  box(scene, 0.12, 0.08, 0.5, C.tv, tvX, 0.62, sz, 0.02);
-  box(scene, 0.12, 1.05, 1.8, C.tv, tvX, 0.7, sz, 0.04);
+  // 의자: 비어 있을 땐 옆에 빼 두고, 앉을 때 엉덩이 밑으로 밀어 넣는다
+  const chair = new THREE.Group();
+  const seatDepth = 0.8;
+  // 의자 기준점 = 좌석 뒤쪽 끝(등받이 앞면). 좌석은 -z 쪽으로 뻗는다
+  box(chair, 0.95, 0.1, seatDepth, C.chair, 0, SEAT_TOP - 0.1, -seatDepth / 2, 0.05);
+  box(chair, 0.95, 0.7, 0.12, C.chair, 0, SEAT_TOP + 0.4, 0.06, 0.05);
+  [-0.35, 0.35].forEach((sx) => box(chair, 0.06, 0.5, 0.06, C.metal, sx, SEAT_TOP - 0.05, 0.06, 0.02));
+  cyl(chair, 0.05, 0.05, SEAT_TOP - 0.1, C.metal, 0, 0, -seatDepth / 2);
+  cyl(chair, 0.38, 0.38, 0.06, C.metal, 0, 0, -seatDepth / 2);
+  const chairYaw = deskFace + Math.PI; // 의자 앞(-z)이 캐릭터 정면과 같은 쪽
+  scene.add(chair);
+  const chairAt = (at) => toWorld({ x: typing.hips.x, z: seatedT.backZ - 0.03 }, deskFace, at);
+  const chairPark = { x: chairAt(deskOut).x - 1.25, z: chairAt(deskOut).z + 0.15 };
+
+  // ----- 소파 (왼쪽 벽, +x를 보고 앉음)와 TV
+  const sofaFace = Math.PI / 2, sofaZ = 4.6, sofaW = 2.8;
+  const backFront = ROOM.x0 + 0.48; // 등받이 앞면
+  const raiseS = SEAT_TOP - seatedS.seatY;
+  const sofaIn = { x: backFront - seatedS.backZ + 0.02, z: sofaZ };
+  const sofaOut = { x: sofaIn.x + 0.4, z: sofaZ };
+  const seatFront = sofaIn.x + 0.2;
+  const seatY = SEAT_TOP;
+  box(scene, seatFront - ROOM.x0, seatY - 0.22, sofaW, C.sofaDark, (seatFront + ROOM.x0) / 2, 0, sofaZ, 0.12);
+  box(scene, seatFront - backFront, 0.24, sofaW - 0.56, C.sofa, (seatFront + backFront) / 2, seatY - 0.24, sofaZ, 0.1);
+  box(scene, backFront - ROOM.x0, seatY + 0.75, sofaW, C.sofa, (backFront + ROOM.x0) / 2, 0, sofaZ, 0.14);
+  [-1, 1].forEach((s) => box(scene, seatFront - ROOM.x0, seatY + 0.18, 0.28, C.sofaDark, (seatFront + ROOM.x0) / 2, 0, sofaZ + s * (sofaW / 2 - 0.14), 0.12));
+  box(scene, 0.22, 0.45, 0.45, C.blanket, backFront + 0.12, seatY, sofaZ + 0.85, 0.1); // 쿠션
+  const tvX = -2.2, tvZ = sofaZ;
+  box(scene, 0.7, 0.62, 2.0, C.oak, tvX, 0, tvZ, 0.05);
+  box(scene, 0.12, 0.08, 0.5, C.tv, tvX, 0.62, tvZ, 0.02);
+  box(scene, 0.12, 1.05, 1.8, C.tv, tvX, 0.7, tvZ, 0.04);
   const tvScreenMat = new THREE.MeshBasicMaterial({ color: '#30343c' });
   const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 0.92), tvScreenMat);
-  tvScreen.position.set(tvX - 0.065, 0.7 + 0.525, sz);
+  tvScreen.position.set(tvX - 0.065, 0.7 + 0.525, tvZ);
   tvScreen.rotation.y = -Math.PI / 2;
   scene.add(tvScreen);
   const tvLight = new THREE.PointLight('#8ab4f8', 0, 7, 1.2);
-  tvLight.position.set(tvX - 0.6, 1.3, sz);
+  tvLight.position.set(tvX - 0.6, 1.4, tvZ);
   scene.add(tvLight);
 
-  // 침대
-  const bedX0 = 1.6, bedX1 = 5.75, bedZ0 = ROOM.z0 + 0.05, bedZ1 = -2.15;
+  // ----- 침대 (뒷벽 오른쪽, 머리는 오른쪽 벽)
+  const bedX0 = 2.0, bedX1 = ROOM.x1 - 0.05, bedZ0 = ROOM.z0 + 0.05, bedZ1 = -1.9;
   const bedZ = (bedZ0 + bedZ1) / 2, bedXc = (bedX0 + bedX1) / 2;
   box(scene, bedX1 - bedX0, 0.42, bedZ1 - bedZ0, C.oak, bedXc, 0, bedZ, 0.06);
   box(scene, 0.18, 1.35, bedZ1 - bedZ0, C.oakDark, bedX1 - 0.09, 0, bedZ, 0.06);
   const mattressTop = 0.42 + 0.34;
   box(scene, bedX1 - bedX0 - 0.25, 0.34, bedZ1 - bedZ0 - 0.1, C.bed, bedXc - 0.1, 0.42, bedZ, 0.12);
-  box(scene, 0.62, 0.2, 1.2, C.pillow, bedX1 - 0.55, mattressTop, bedZ, 0.1);
-  box(scene, 1.9, 0.08, bedZ1 - bedZ0 - 0.02, C.blanket, bedX0 + 1.0, mattressTop - 0.02, bedZ, 0.04);
-  // 누운 자세: 발끝이 이 점, 머리는 +x(베개) 쪽
-  const lie = { x: bedX1 - 0.55 - 2.05 * SCALE, y: mattressTop + 0.36 * SCALE, z: bedZ, yaw: -Math.PI / 2, tilt: -Math.PI / 2 };
+  const pillowX = bedX1 - 0.6;
+  box(scene, 0.62, 0.14, 1.2, C.pillow, pillowX, mattressTop, bedZ, 0.07);
+  box(scene, 1.9, 0.06, bedZ1 - bedZ0 - 0.02, C.blanket, bedX0 + 1.0, mattressTop - 0.01, bedZ, 0.03);
+  // 누운 자세: 발끝이 이 점, 머리는 +x(베개) 쪽. 등이 매트리스 위에 닿는 높이
+  const headTop = 1.96 * SCALE;
+  const lie = { x: pillowX + 0.25 - headTop, y: mattressTop + lieDepth - 0.04, z: bedZ, yaw: -Math.PI / 2, tilt: -Math.PI / 2 };
 
   // 휴대폰
   const phone = new THREE.Group();
@@ -491,6 +537,15 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   phone.visible = false;
   scene.add(phone);
 
+  // ----- 자리
+  /** @type {Record<string, {id:string, stand:{x:number,z:number}, approach:{x:number,z:number}, face:number}>} */
+  const SPOTS = {
+    desk: { id: 'desk', stand: deskOut, approach: { x: deskOut.x + 2.3, z: deskOut.z }, face: deskFace },
+    tv: { id: 'tv', stand: sofaOut, approach: { x: -3.6, z: 3.0 }, face: sofaFace },
+    bed: { id: 'bed', stand: { x: 3.9, z: bedZ1 + 0.75 }, approach: { x: 3.9, z: bedZ1 + 1.2 }, face: Math.PI },
+    window: { id: 'window', stand: { x: -0.2, z: ROOM.z0 + 0.9 }, approach: { x: -0.2, z: -2.2 }, face: Math.PI },
+  };
+
   // ----- 움직임
   let cur = null;
   /**
@@ -498,21 +553,20 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    * @param {string} name 동작 이름
    * @param {number} [fade=0.35] 섞는 시간(초)
    * @param {number} [timeScale=1] 재생 속도 (음수면 거꾸로)
-   * @returns {THREE.AnimationAction} 재생 중인 동작
+   * @returns {void}
    */
   function play(name, fade = 0.35, timeScale = 1) {
     const next = act[name];
-    if (cur === next && timeScale === next.timeScale) return next;
+    if (cur === next && timeScale === next.timeScale) return;
     next.reset();
     next.timeScale = timeScale;
     if (timeScale < 0) next.time = next.getClip().duration;
     next.setEffectiveWeight(1).play();
     if (cur && cur !== next) cur.crossFadeTo(next, fade, false);
     cur = next;
-    return next;
   }
 
-  // 화면 밖이거나 탭이 숨으면 시간을 멈춘다. 대기도 이 시간으로 센다.
+  // 화면 밖이거나 탭이 숨으면 시간을 멈춘다. 대기와 보간도 이 시간으로 센다.
   const timers = [];
   /**
    * 장면 시간으로 sec초 기다린다.
@@ -520,34 +574,27 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    * @returns {Promise<void>} 끝나면 풀리는 약속
    */
   const sleep = (sec) => new Promise((resolve) => timers.push({ left: sec, resolve }));
-  /** @type {null | ((dt:number) => boolean)} 매 프레임 부르는 진행 함수. true를 돌려주면 끝 */
-  let tween = null;
+  const tweens = new Set();
   /**
-   * 매 프레임 step(dt)를 부르다가 true가 나오면 끝낸다.
-   * @param {(dt:number) => boolean} step 진행 함수
-   * @returns {Promise<void>} 끝나면 풀리는 약속
-   */
-  const animate = (step) => new Promise((resolve) => {
-    tween = (dt) => {
-      if (step(dt)) { tween = null; resolve(); }
-    };
-  });
-
-  /**
-   * 정해진 시간 동안 0→1로 진행하는 보간.
+   * sec초 동안 0→1로 부드럽게 진행하며 fn(t)를 부른다. 여러 개가 동시에 돌 수 있다.
    * @param {number} sec 걸리는 시간
-   * @param {(t:number) => void} fn t(0~1, 부드럽게)를 받아 상태를 바꾸는 함수
+   * @param {(t:number) => void} fn 진행 함수
    * @returns {Promise<void>} 끝나면 풀리는 약속
    */
   function over(sec, fn) {
-    let el = 0;
-    return animate((dt) => {
-      el = Math.min(sec, el + dt);
-      const t = el / sec;
-      fn(t * t * (3 - 2 * t));
-      return el >= sec;
+    return new Promise((resolve) => {
+      let el = 0;
+      const tw = (dt) => {
+        el = Math.min(sec, el + dt);
+        const t = el / sec;
+        fn(t * t * (3 - 2 * t));
+        if (el >= sec) { tweens.delete(tw); resolve(); }
+      };
+      tweens.add(tw);
     });
   }
+  /** @type {null | {pts:{x:number,z:number}[], i:number, done:() => void}} */
+  let path = null;
 
   /**
    * 경로를 따라 걷는다.
@@ -555,22 +602,31 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    * @returns {Promise<void>} 도착하면 풀리는 약속
    */
   function walk(pts) {
-    let i = 1;
     play('Walking', 0.3);
     onStatus(labels.walk);
-    return animate((dt) => {
-      if (i >= pts.length) return true;
-      const p = { x: root.position.x, z: root.position.z };
-      const goal = pts[i];
-      const n = stepToward(p, goal, WALK_SPEED * dt);
-      if (Math.hypot(goal.x - p.x, goal.z - p.z) > 0.01) {
-        root.rotation.y = lerpAngle(root.rotation.y, yawToward(p, goal), Math.min(1, dt * 10));
-      }
-      root.position.x = n.x;
-      root.position.z = n.z;
-      if (n.arrived) i++;
-      return i >= pts.length;
-    });
+    return new Promise((done) => { path = { pts, i: 1, done }; });
+  }
+
+  /**
+   * 걷기 한 프레임.
+   * @param {number} dt 지난 시간
+   * @returns {void}
+   */
+  function stepWalk(dt) {
+    if (!path) return;
+    const p = { x: root.position.x, z: root.position.z };
+    const goal = path.pts[path.i];
+    if (Math.hypot(goal.x - p.x, goal.z - p.z) > 0.02) {
+      root.rotation.y = lerpAngle(root.rotation.y, yawToward(p, goal), Math.min(1, dt * 9));
+    }
+    const n = stepToward(p, goal, WALK_SPEED * dt);
+    root.position.x = n.x;
+    root.position.z = n.z;
+    if (n.arrived && ++path.i >= path.pts.length) {
+      const done = path.done;
+      path = null;
+      done();
+    }
   }
 
   /**
@@ -580,14 +636,29 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    */
   function turn(yaw) {
     const from = root.rotation.y;
-    return over(0.35, (t) => { root.rotation.y = lerpAngle(from, yaw, t); });
+    play('Idle', 0.25);
+    return over(0.4, (t) => { root.rotation.y = lerpAngle(from, yaw, t); });
   }
 
-  /** 앉아 있던 자세에서 일어선다. */
-  async function standUp() {
-    play('StandToSit', 0.25, -1.4);
-    await sleep(sitDur / 1.4 - 0.15);
+  /**
+   * 물건을 a에서 b로 옮긴다 (위치와 각도).
+   * @param {THREE.Object3D} obj 옮길 것
+   * @param {{x:number,z:number}} b 도착 위치
+   * @param {number} yaw 도착 각도
+   * @param {number} sec 시간
+   * @returns {Promise<void>} 끝나면 풀리는 약속
+   */
+  function slide(obj, b, yaw, sec) {
+    const a = { x: obj.position.x, z: obj.position.z }, y0 = obj.rotation.y;
+    return over(sec, (t) => {
+      obj.position.x = a.x + (b.x - a.x) * t;
+      obj.position.z = a.z + (b.z - a.z) * t;
+      obj.rotation.y = lerpAngle(y0, yaw, t);
+    });
   }
+
+  let typingNow = false;
+  let watching = false;
 
   /**
    * 각 행동. 자리에서 하는 일만 하고, 걸어가는 건 run()이 한다.
@@ -596,21 +667,47 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   const ACTS = {
     desk: {
       async start() {
-        await turn(desk.face);
+        await turn(deskFace);
         play('StandToSit', 0.25);
-        await sleep(sitDur - 0.3);
-        play('Typing', 0.4);
-        typing = true;
+        const y0 = root.position.y;
+        await Promise.all([
+          over(sitDur - 0.3, (t) => { root.position.y = y0 + (raiseT - y0) * t; }),
+          sleep(0.15).then(() => slide(chair, chairAt(deskOut), chairYaw, sitDur * 0.5)),
+        ]);
+        // 의자째 책상으로 당겨 앉는다
+        const c0 = chair.position.z;
+        await over(0.55, (t) => {
+          root.position.z = deskOut.z + scoot * t;
+          chair.position.z = c0 + scoot * t;
+        });
+        play('Typing', 0.45);
+        typingNow = true;
         onStatus(labels.desk);
       },
-      async stop() { typing = false; await standUp(); },
+      async stop() {
+        typingNow = false;
+        const c0 = chair.position.z;
+        await over(0.45, (t) => {
+          root.position.z = deskIn.z - scoot * t;
+          chair.position.z = c0 - scoot * t;
+        });
+        play('StandToSit', 0.25, -1.3);
+        await Promise.all([
+          over(sitDur / 1.3 - 0.2, (t) => { root.position.y = raiseT * (1 - t); }),
+          slide(chair, chairPark, chairYaw + 0.6, sitDur / 1.3),
+        ]);
+      },
     },
     tv: {
       async start() {
-        await turn(tv.face);
+        await turn(sofaFace);
         play('StandToSit', 0.25);
-        await sleep(sitDur - 0.3);
-        play('SittingIdle', 0.4);
+        // 앉으면서 소파에 올라가 엉덩이를 깊숙이 뺀다
+        await over(sitDur - 0.3, (t) => {
+          root.position.x = sofaOut.x + (sofaIn.x - sofaOut.x) * t;
+          root.position.y = raiseS * t;
+        });
+        play('SittingIdle', 0.45);
         watching = true;
         onStatus(labels.tv);
       },
@@ -618,17 +715,21 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
         watching = false;
         tvScreenMat.color.set('#30343c');
         tvLight.intensity = 0;
-        await standUp();
+        play('StandToSit', 0.25, -1.3);
+        await over(sitDur / 1.3 - 0.2, (t) => {
+          root.position.x = sofaIn.x + (sofaOut.x - sofaIn.x) * t;
+          root.position.y = raiseS * (1 - t);
+        });
       },
     },
     bed: {
       async start() {
         await turn(SPOTS.bed.face);
-        play('Idle', 0.3);
         const p0 = root.position.clone(), y0 = root.rotation.y;
-        play('LiePhone', 0.7);
-        await over(0.9, (t) => {
-          root.position.set(p0.x + (lie.x - p0.x) * t, p0.y + (lie.y - p0.y) * Math.sin(t * Math.PI / 2) + Math.sin(t * Math.PI) * 0.35, p0.z + (lie.z - p0.z) * t);
+        play('LiePhone', 0.8);
+        await over(1.0, (t) => {
+          const hop = Math.sin(t * Math.PI) * 0.45;
+          root.position.set(p0.x + (lie.x - p0.x) * t, lie.y * t + hop, p0.z + (lie.z - p0.z) * t);
           root.rotation.y = lerpAngle(y0, lie.yaw, t);
           tilt.rotation.x = lie.tilt * t;
         });
@@ -638,9 +739,10 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
       async stop() {
         phone.visible = false;
         const stand = SPOTS.bed.stand;
-        play('Idle', 0.6);
-        await over(0.8, (t) => {
-          root.position.set(lie.x + (stand.x - lie.x) * t, lie.y * (1 - t) + Math.sin(t * Math.PI) * 0.3, lie.z + (stand.z - lie.z) * t);
+        play('Idle', 0.7);
+        await over(0.9, (t) => {
+          const hop = Math.sin(t * Math.PI) * 0.4;
+          root.position.set(lie.x + (stand.x - lie.x) * t, lie.y * (1 - t) + hop, lie.z + (stand.z - lie.z) * t);
           root.rotation.y = lerpAngle(lie.yaw, SPOTS.bed.face, t);
           tilt.rotation.x = lie.tilt * (1 - t);
         });
@@ -651,7 +753,6 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     window: {
       async start() {
         await turn(SPOTS.window.face);
-        play('Idle', 0.3);
         onStatus(labels.window);
         await sleep(1.6);
         play('Nod', 0.3);
@@ -662,15 +763,15 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     },
   };
 
-  let typing = false;
-  let watching = false;
-
   // 처음엔 책상에 앉아 코딩 중
-  root.position.set(desk.stand.x, 0, desk.stand.z);
-  root.rotation.y = desk.face;
+  root.position.set(deskIn.x, raiseT, deskIn.z);
+  root.rotation.y = deskFace;
+  const chairStart = chairAt(deskIn);
+  chair.position.set(chairStart.x, 0, chairStart.z);
+  chair.rotation.y = chairYaw;
   play('Typing', 0);
   act.Typing.time = 3;
-  typing = true;
+  typingNow = true;
   onStatus(labels.desk);
 
   /** 행동을 골라 걸어가서 하고, 다시 고르기를 반복한다. */
@@ -687,9 +788,25 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     }
   }
 
+  // ----- 카메라: 캐릭터를 부드럽게 따라간다
+  const focus = new THREE.Vector3();
+  /**
+   * 카메라 초점을 캐릭터 쪽으로 옮긴다.
+   * @param {number} k 0~1 따라가는 비율 (1이면 바로)
+   * @returns {void}
+   */
+  function follow(k) {
+    const tx = THREE.MathUtils.clamp(root.position.x, FOCUS_BOX.x0, FOCUS_BOX.x1);
+    const tz = THREE.MathUtils.clamp(root.position.z, FOCUS_BOX.z0, FOCUS_BOX.z1);
+    focus.x += (tx - focus.x) * k;
+    focus.z += (tz - focus.z) * k;
+    camera.position.set(focus.x + CAM_OFFSET.x, CAM_OFFSET.y, focus.z + CAM_OFFSET.z);
+    camera.lookAt(focus.x, 1.25, focus.z);
+  }
+  follow(1);
+
   // ----- 그리기
   const clock = new THREE.Clock();
-  let running = !still;
   let onScreen = true;
   let tvT = 0;
   const tvColors = ['#8ab4f8', '#f28b82', '#7fd1b9', '#f2c45a', '#c3a6ff'].map((c) => new THREE.Color(c));
@@ -706,8 +823,10 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
       timers[i].left -= dt;
       if (timers[i].left <= 0) timers.splice(i, 1)[0].resolve();
     }
-    if (tween) tween(dt);
-    if (typing) code.offset.y = (code.offset.y + dt * 0.08) % 1;
+    for (const tw of [...tweens]) tw(dt);
+    stepWalk(dt);
+    follow(Math.min(1, dt * 1.6));
+    if (typingNow) code.offset.y = (code.offset.y + dt * 0.08) % 1;
     if (watching) {
       tvT += dt * 0.6;
       const k = Math.floor(tvT) % tvColors.length;
@@ -722,18 +841,16 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
       rHand.getWorldPosition(v2);
       head.getWorldPosition(v3);
       phone.position.copy(v1).add(v2).multiplyScalar(0.5);
-      phone.position.y += 0.12;
+      phone.position.y += 0.1;
       phone.lookAt(v3);
     }
     renderer.render(scene, camera);
   }
 
-  /** requestAnimationFrame 반복 */
-  function loop() {
-    const dt = Math.min(clock.getDelta(), 0.1);
-    if (running && onScreen && !document.hidden) frame(dt);
-    requestAnimationFrame(loop);
-  }
+  new ResizeObserver(() => {
+    resize();
+    if (still) frame(0);
+  }).observe(container);
 
   container.classList.add('is-ready');
   if (still) {
@@ -745,6 +862,13 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     clock.getDelta();
   }).observe(container);
   document.addEventListener('visibilitychange', () => clock.getDelta());
+
+  /** requestAnimationFrame 반복 */
+  function loop() {
+    const dt = Math.min(clock.getDelta(), 0.1);
+    if (onScreen && !document.hidden) frame(dt);
+    requestAnimationFrame(loop);
+  }
   run().catch((err) => log.error('행동 반복 중 오류', err));
   clock.getDelta();
   loop();
