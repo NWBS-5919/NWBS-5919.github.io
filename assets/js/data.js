@@ -91,7 +91,7 @@ export default {
         { label: '발표자료', href: 'https://github.com/NWBS-5919/LastSight/blob/main/docs/2026_SuperbAI_BDAI_%EB%B0%9C%ED%91%9C%EC%9E%90%EB%A3%8C_%EB%85%B8%EA%B3%A4%EB%85%B8%EA%B3%A4.pdf' },
         { label: '라이브 데모', href: 'https://lastsight-ai.onrender.com' },
       ],
-      media: { type: 'image', src: null, hint: 'assets/images/saiv-dashboard.png', caption: '관제 대시보드 화면' },
+      media: { type: 'image', src: 'assets/images/saiv-dashboard.png', hint: 'assets/images/saiv-dashboard.png', caption: '관제 대시보드 화면' },
     },
     {
       id: 'p-4',
