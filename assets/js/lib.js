@@ -387,3 +387,15 @@ export function wheelTarget(stops, y, view, dir, maxY) {
   if (i === 0) return null;
   return end(i - 1);
 }
+
+/**
+ * 휠 이벤트가 마우스 휠 한 칸인지 (트랙패드의 연속 스크롤이 아닌지) 어림한다.
+ * 마우스 휠은 한 번에 크게(보통 100px 안팎) 띄엄띄엄 오고, 트랙패드는 작은 값이 16ms 간격으로 이어진다.
+ * @param {{deltaMode:number, deltaY:number}} e 휠 이벤트
+ * @param {number} gap 바로 앞 휠 이벤트와의 간격(ms)
+ * @returns {boolean} 마우스 휠 한 칸이면 true
+ */
+export function isNotchWheel(e, gap) {
+  if (e.deltaMode !== 0) return true; // 줄·페이지 단위는 마우스 휠
+  return Math.abs(e.deltaY) >= 50 && gap >= 50;
+}

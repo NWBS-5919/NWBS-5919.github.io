@@ -18,6 +18,7 @@ import {
   createInitialSeats,
   dockScale,
   wheelTarget,
+  isNotchWheel,
 } from './lib.js';
 
 const log = createLogger('main');
@@ -812,45 +813,54 @@ function wheelStops() {
 /**
  * 마우스 휠을 한 번 굴리면 다음(또는 이전) 창이 화면에 딱 맞게 올라오게 한다.
  * 창 안에 아직 못 본 내용이 있으면 평소처럼 스크롤한다.
- * 트랙패드의 관성 스크롤은 한 번의 넘김으로 친다.
+ * 마우스 휠은 한 칸마다 바로 반응하고(넘기는 중에 또 굴리면 이어서 다음 창으로), 트랙패드는 한 번 쓸면 한 창만 넘긴다.
  * @returns {void}
  */
 function setupWheelPaging() {
-  const DURATION = 720;
-  let animating = false;
-  let lockUntil = 0;
+  const DURATION = 520;
+  /** @type {null | {from:number, to:number, start:number}} 진행 중인 넘김 */
+  let anim = null;
   let lastEvent = 0;
-  let needPause = false; // 넘긴 뒤에는 스크롤이 한 번 멈춰야 다음 넘김을 받는다 (트랙패드 관성 무시)
+  let needPause = false; // 트랙패드로 넘긴 뒤에는 스크롤이 한 번 멈춰야 다음 넘김을 받는다 (관성 무시)
   let acc = 0;
-  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
 
   /**
-   * y 위치까지 부드럽게 스크롤한다.
+   * 넘김 애니메이션 한 프레임.
+   * @param {number} now 지금 시각
+   * @returns {void}
+   */
+  const tick = (now) => {
+    if (!anim) return;
+    const t = Math.min(1, (now - anim.start) / DURATION);
+    scrollTo({ top: anim.from + (anim.to - anim.from) * ease(t), behavior: 'instant' });
+    if (t < 1) requestAnimationFrame(tick);
+    else anim = null;
+  };
+
+  /**
+   * y 위치까지 부드럽게 스크롤한다. 넘기는 중에 부르면 지금 위치에서 새 목표로 이어 간다.
    * @param {number} y 목표 위치
    * @returns {void}
    */
   const glide = (y) => {
     if (reduceMotion) {
       scrollTo({ top: y, behavior: 'instant' });
-      lockUntil = performance.now() + 250;
-      needPause = true;
       return;
     }
-    const from = scrollY;
-    const start = performance.now();
-    animating = true;
-    needPause = true;
-    const step = (now) => {
-      const t = Math.min(1, (now - start) / DURATION);
-      scrollTo({ top: from + (y - from) * ease(t), behavior: 'instant' });
-      if (t < 1) requestAnimationFrame(step);
-      else {
-        animating = false;
-        lockUntil = performance.now() + 400;
-      }
-    };
-    requestAnimationFrame(step);
+    const running = anim !== null;
+    anim = { from: scrollY, to: y, start: performance.now() };
+    if (!running) requestAnimationFrame(tick);
   };
+
+  /**
+   * base 위치에서 dir 방향으로 갈 곳.
+   * @param {number} base 기준 스크롤 위치
+   * @param {number} dir 방향
+   * @returns {number|null} 갈 위치, 평소대로 스크롤하면 null
+   */
+  const targetFrom = (base, dir) =>
+    wheelTarget(wheelStops(), base, innerHeight - MENUBAR_H, dir, document.documentElement.scrollHeight - innerHeight);
 
   addEventListener(
     'wheel',
@@ -859,20 +869,38 @@ function setupWheelPaging() {
       const now = performance.now();
       const gap = now - lastEvent;
       lastEvent = now;
+      const dir = Math.sign(e.deltaY);
+      if (!dir) return;
+
+      // 마우스 휠: 한 칸마다 바로 반응. 넘기는 중이면 그 목표에서 한 칸 더 간다
+      if (isNotchWheel(e, gap)) {
+        needPause = false;
+        const sameWay = anim && Math.sign(anim.to - anim.from) === dir;
+        const base = sameWay ? anim.to : scrollY;
+        const target = targetFrom(base, dir);
+        if (target === null) {
+          if (anim) e.preventDefault(); // 넘기는 중엔 평소 스크롤과 섞지 않는다
+          return;
+        }
+        e.preventDefault();
+        glide(target);
+        return;
+      }
+
+      // 트랙패드: 한 번 쓸면 한 창. 관성으로 이어지는 이벤트는 무시
       if (gap > 250) needPause = false;
-      if (animating || needPause || now < lockUntil) {
+      if (anim || needPause) {
         e.preventDefault();
         return;
       }
-      const dir = Math.sign(e.deltaY);
-      const maxY = document.documentElement.scrollHeight - innerHeight;
-      const target = wheelTarget(wheelStops(), scrollY, innerHeight - MENUBAR_H, dir, maxY);
+      const target = targetFrom(scrollY, dir);
       if (target === null) return;
       e.preventDefault();
       if (gap > 400) acc = 0;
       acc += Math.abs(e.deltaY);
       if (acc < 15) return;
       acc = 0;
+      needPause = true;
       glide(target);
     },
     { passive: false },

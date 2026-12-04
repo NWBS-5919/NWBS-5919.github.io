@@ -25,6 +25,7 @@ import {
   seatedExtents,
   backDepth,
   wheelTarget,
+  isNotchWheel,
 } from '../assets/js/lib.js';
 import data from '../assets/js/data.js';
 
@@ -280,4 +281,12 @@ test('wheelTarget: 화면보다 긴 창은 끝까지 평소대로 스크롤한 �
 test('wheelTarget: 최대 스크롤보다 먼 창은 끝으로 모으고, 겹치는 위치는 하나로', () => {
   assert.equal(wheelTarget([0, 800, 5000, 6000], 800, 800, 1, 1500), 1500);
   assert.equal(wheelTarget([0, 800, 5000, 6000], 1500, 800, 1, 1500), null);
+});
+
+test('isNotchWheel: 마우스 휠 한 칸과 트랙패드 연속 스크롤을 가른다', () => {
+  assert.equal(isNotchWheel({ deltaMode: 0, deltaY: 100 }, 1000), true, '첫 칸');
+  assert.equal(isNotchWheel({ deltaMode: 0, deltaY: -120 }, 90), true, '빠르게 굴려도 한 칸씩');
+  assert.equal(isNotchWheel({ deltaMode: 1, deltaY: 3 }, 10), true, '줄 단위는 마우스');
+  assert.equal(isNotchWheel({ deltaMode: 0, deltaY: 4.5 }, 16), false, '트랙패드 작은 값');
+  assert.equal(isNotchWheel({ deltaMode: 0, deltaY: 80 }, 16), false, '트랙패드 관성(간격이 짧다)');
 });
