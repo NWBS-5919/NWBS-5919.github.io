@@ -218,9 +218,11 @@ function toWorld(o, yaw, at) {
 /**
  * 바닥·벽·창문·장식처럼 캐릭터 자세와 상관없는 것들을 놓는다.
  * @param {THREE.Scene} scene 장면
- * @returns {void}
+ * @returns {{poster?: THREE.Mesh}} 나중에 켜고 끌 소품
  */
 function buildShell(scene) {
+  /** @type {{poster?: THREE.Mesh}} */
+  const shell = {};
   const { x0, x1, z0, zFront, wallH } = ROOM;
   const W = x1 - x0, D = zFront - z0;
   const floor = new THREE.Mesh(
@@ -278,6 +280,7 @@ function buildShell(scene) {
   const pm = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.18), new THREE.MeshStandardMaterial({ map: poster, roughness: 0.8 }));
   pm.position.set(-3.6, 2.9, z0 + 0.02);
   scene.add(pm);
+  shell.poster = pm;
   // 오른쪽 벽 액자 (침대 위)
   [[-0.9, '#f28b82'], [0.2, '#8ab4f8']].forEach(([dz, col], i) => {
     box(scene, 0.06, 0.8, 0.66, C.frame, x1 - 0.04, 2.3 + i * 0.25, -3.0 + dz, 0.02);
@@ -306,6 +309,7 @@ function buildShell(scene) {
   plant(scene, x0 + 0.55, 1.9, 0.8);
   plant(scene, x0 + 0.55, z0 + 0.55, 0.85);
   plant(scene, 1.45, z0 + 0.45, 0.7);
+  return shell;
 }
 
 /* ---------------------------------------------------------- 몸 표면 재기 */
@@ -336,14 +340,15 @@ function sampleBody(mesh, root, step = 3) {
 /**
  * 3D 방을 container 안에 띄운다.
  * @param {HTMLElement} container 캔버스를 넣을 요소
- * @param {{labels: Record<string,string>, onStatus?: (text:string) => void, still?: boolean, sidePanels?: () => {left:number, right:number}, viewShiftY?: () => number}} opts
+ * @param {{labels: Record<string,string>, onStatus?: (text:string) => void, still?: boolean, sidePanels?: () => {left:number, right:number}, viewShiftY?: () => number, compactView?: () => boolean}} opts
  *   labels: 행동 id → 상태 문구, onStatus: 상태가 바뀔 때 부름, still: true면 움직이지 않는 한 장면만 그림,
  *   sidePanels: 화면 양옆을 가리는 위젯 폭(px). 캐릭터가 그 사이 가운데에 보이도록 화면을 민다.
  *   viewShiftY: 화면을 위아래로 미는 정도(화면 높이에 대한 비율, 양수면 장면이 아래로 내려감). 폰 세로 화면에서
  *   캐릭터를 위젯과 아이콘 사이에 두려고 쓴다. 기본은 0이라 다른 화면에는 영향이 없다.
+ *   compactView: true면 벽 포스터를 숨긴다. 폰에서 위젯 사이로 포스터가 비치는 것을 막는다.
  * @returns {Promise<void>} 모델을 다 불러오면 끝난다. 실패하면 거부된다.
  */
-export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0 }) {
+export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0, compactView = () => false }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -367,7 +372,7 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   windowLight.position.set(-0.2, 2.6, ROOM.z0 + 1.2);
   scene.add(windowLight);
 
-  buildShell(scene);
+  const shell = buildShell(scene);
 
   /** 화면 크기에 맞춰 카메라 비율과 옆 위젯만큼 민 화면을 맞춘다. */
   function resize() {
@@ -378,6 +383,7 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     const { left, right } = sidePanels();
     const shift = (left - right) / 2;
     const shiftY = (viewShiftY() || 0) * h;
+    if (shell.poster) shell.poster.visible = !compactView();
     if (shift || shiftY) camera.setViewOffset(w, h, -shift, -shiftY, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();

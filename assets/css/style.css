@@ -1257,3 +1257,24 @@ button { font: inherit; color: inherit; }
 @media (max-width: 600px) and (prefers-reduced-motion: reduce) {
   .desk-room, .m-pager, .m-dim, .m-dock, .m-dots, .m-icon-tile, .m-proj, .m-next, .m-dock-icon, .m-dock-label { transition: none; }
 }
+
+/* 폰 화면 손질 (실사이트 점검 뒤) */
+@media (max-width: 600px) {
+  /* 첫 화면: 밝은 벽·바닥 위 흰 글자가 잘 보이도록 위아래에 옅은 그늘 */
+  .m-home { position: relative; }
+  .m-home::before,
+  .m-home::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; z-index: 0; }
+  .m-home::before { top: 0; height: 150px; background: linear-gradient(rgba(0, 0, 0, 0.24), rgba(0, 0, 0, 0)); }
+  .m-home::after { bottom: 0; height: 300px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.3)); }
+  .m-home > * { position: relative; z-index: 1; }
+  .m-icon-label { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 10px rgba(0, 0, 0, 0.3); }
+  /* 시계 바늘이 SEOUL 글자를 지나가지 않게 글자를 아래로 */
+  .m-widget .w-clock .city { transform: translateY(8px); }
+  /* 상세: 내려 읽을 때 맨 윗줄 뒤로 글자가 비치지 않게 */
+  .m-detail-bar.is-scrolled { background: rgb(36, 32, 28); }
+  /* 내용 페이지에서는 페이지 점 뒤에 흐린 띠를 깔아 카드와 겹쳐 보이지 않게 */
+  .m-dots { padding: 6px 0; }
+  .phone:not(.on-home) .m-dots { left: 50%; right: auto; transform: translateX(-50%); padding: 6px 10px; border-radius: 999px; background: rgba(30, 27, 24, 0.45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  /* 상세를 닫은 뒤 카드에 남는 파란 테두리는 키보드로 다룰 때만 */
+  .m-card:focus:not(:focus-visible), .m-icon:focus:not(:focus-visible), .m-dock-item:focus:not(:focus-visible) { outline: none; }
+}

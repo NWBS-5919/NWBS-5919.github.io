@@ -30,6 +30,7 @@ import {
   pageIndex,
   flipTransform,
   flipFrame,
+  filledMedia,
 } from '../assets/js/lib.js';
 import data from '../assets/js/data.js';
 
@@ -336,4 +337,9 @@ test('flipFrame: 비율을 지켜 줄이고, 시작 사각형 높이만큼만 �
   assert.deepEqual(full, { x: 0, y: 0, scale: 1, clipBottom: 0, radius: 0 }, '화면 전체면 자르지 않는다');
   const tall = flipFrame({ left: 0, top: 0, width: 195, height: 900 }, screen, 10);
   assert.equal(tall.clipBottom, 0, '시작 사각형이 더 길어도 음수로 자르지 않는다');
+});
+
+test('filledMedia: 이미지가 있는 항목만 남긴다', () => {
+  assert.deepEqual(filledMedia([{ src: 'a.jpg' }, { src: null }, { src: '' }, {}, null]), [{ src: 'a.jpg' }]);
+  assert.deepEqual(filledMedia(undefined), []);
 });

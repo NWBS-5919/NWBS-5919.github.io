@@ -22,6 +22,7 @@ import {
   formatStatusTime,
   pageIndex,
   flipFrame,
+  filledMedia,
 } from './lib.js';
 
 const log = createLogger('main');
@@ -104,14 +105,12 @@ function imageOrAttach(media, cls = '') {
 }
 
 /**
- * 링크가 있으면 버튼형 링크를, 없으면 "링크 입력 필요" 표시를 만든다.
+ * 링크가 있으면 버튼형 링크를 만든다. 링크가 비어 있으면 아무것도 내지 않는다.
  * @param {{label:string, href:string|null}} action 링크 정보
  * @returns {string} 마크업
  */
 function actionLink(action) {
-  if (!action.href) {
-    return `<span class="pill pill-missing" title="data.js에서 링크를 입력하세요">${esc(action.label)} · 링크 입력 필요</span>`;
-  }
+  if (!action.href) return ''; // 링크를 채울 때까지 숨긴다
   return `<a class="pill" href="${esc(action.href)}" target="_blank" rel="noopener">${esc(action.label)} <span aria-hidden="true">→</span></a>`;
 }
 
@@ -292,6 +291,7 @@ function startRoom() {
         },
         // 폰에서는 방이 화면 전체 배경화면이라, 캐릭터가 위젯과 아이콘 사이에 오도록 장면을 아래로 민다
         viewShiftY: () => (phoneMQ.matches ? PHONE_VIEW_SHIFT : 0),
+        compactView: () => phoneMQ.matches,
         onStatus: (text) => {
           status.textContent = text;
           const m = $('#mRoomStatus');
@@ -333,13 +333,13 @@ function sectionHead(sec, id) {
 }
 
 /**
- * 값이 없으면 "입력 필요" 표시를 돌려준다.
+ * 값을 이스케이프해 돌려준다. 비어 있으면 채울 때까지 아무것도 내지 않는다.
  * @param {string|null|undefined} value 값
- * @param {string} label 무엇이 필요한지
+ * @param {string} _label 무엇이 비었는지 (코드를 읽는 사람용 표시)
  * @returns {string} 마크업
  */
-function orMissing(value, label) {
-  return value ? esc(value) : `<span class="missing">${esc(label)} 입력 필요</span>`;
+function orMissing(value, _label) {
+  return value ? esc(value) : '';
 }
 
 /**
@@ -434,12 +434,12 @@ function renderProjects() {
                 ${pr.facts.map((f) => `<li><strong>${esc(f.title)}</strong><span>${esc(f.desc)}</span></li>`).join('')}
               </ul>
             </div>
-            <figure class="media">
+            ${pr.media.type === 'seat-demo' || pr.media.src ? `<figure class="media">
               ${pr.media.type === 'seat-demo'
                 ? `<div class="window demo-win"><div class="win-bar"><i></i><i></i><i></i><span>seat-monitor.app</span></div><canvas id="seatCanvas" aria-label="좌석 6개의 이용 상태를 보여주는 시뮬레이션"></canvas></div>`
                 : imageOrAttach(pr.media, 'media-img')}
               <figcaption>${esc(pr.media.caption)}</figcaption>
-            </figure>
+            </figure>` : ''}
           </div>
         </div>
       </div>
@@ -456,7 +456,14 @@ function renderProjects() {
  */
 function renderPlayground() {
   const { playground } = data;
-  $('#playground').innerHTML = `<div class="wrap">
+  const items = filledMedia(playground.items);
+  const section = $('#playground');
+  section.hidden = items.length === 0; // 사진을 채울 때까지 숨긴다
+  if (section.hidden) {
+    section.innerHTML = '';
+    return;
+  }
+  section.innerHTML = `<div class="wrap">
     <h2 class="pg-title reveal" id="playground-title">
       <span>The</span>
       <span class="pg-folder" aria-hidden="true">
@@ -467,7 +474,7 @@ function renderPlayground() {
     </h2>
     <p class="pg-sub reveal">${esc(playground.sub)}</p>
     <ul class="pg-grid">
-      ${playground.items.map((it, i) => `<li class="polaroid reveal" style="--r:${[-3, 2, -1.5, 3][i % 4]}deg">${imageOrAttach(it, 'pg-img')}</li>`).join('')}
+      ${items.map((it, i) => `<li class="polaroid reveal" style="--r:${[-3, 2, -1.5, 3][i % 4]}deg">${imageOrAttach(it, 'pg-img')}</li>`).join('')}
     </ul></div>`;
 }
 
@@ -479,21 +486,19 @@ function renderPlayground() {
  */
 function renderAbout() {
   const { about } = data;
-  const next = about.next
-    ? `<p>${esc(about.next)}</p>`
-    : '<p class="missing">앞으로 하고 싶은 일을 data.js의 about.next에 적어주세요.</p>';
+  const next = about.next ? `<p>${esc(about.next)}</p>` : ''; // 비어 있으면 Next 버튼째 숨긴다
   $('#about').innerHTML = `<div class="wrap">
     <div class="window about-win reveal">
       <div class="win-bar"><i></i><i></i><i></i><span>about-me.txt</span></div>
       <div class="about-body">
         <div><p class="eyebrow">Then</p><p>${esc(about.then)}</p></div>
         <div><p class="eyebrow">Now</p><p>${esc(about.now)}</p>
-          <button type="button" class="next-toggle" aria-expanded="false" aria-controls="aboutNext">Next <span aria-hidden="true">+</span></button>
-          <div id="aboutNext" class="about-next" hidden>${next}</div>
+          ${next ? `<button type="button" class="next-toggle" aria-expanded="false" aria-controls="aboutNext">Next <span aria-hidden="true">+</span></button>
+          <div id="aboutNext" class="about-next" hidden>${next}</div>` : ''}
         </div>
       </div>
     </div></div>`;
-  $('.next-toggle').addEventListener('click', (e) => {
+  $('.next-toggle')?.addEventListener('click', (e) => {
     const btn = e.currentTarget;
     const open = btn.getAttribute('aria-expanded') !== 'true';
     btn.setAttribute('aria-expanded', String(open));
@@ -516,11 +521,8 @@ function renderFooter() {
     { label: 'LinkedIn', href: links.linkedin },
     { label: '이력서', href: links.resume },
   ]
-    .map((l) =>
-      l.href
-        ? `<li><a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)} <span aria-hidden="true">→</span></a></li>`
-        : `<li><span class="missing">${esc(l.label)} · 링크 입력 필요</span></li>`,
-    )
+    .filter((l) => l.href) // 링크를 채울 때까지 숨긴다
+    .map((l) => `<li><a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)} <span aria-hidden="true">→</span></a></li>`)
     .join('');
   $('#contact').innerHTML = `<div class="wrap foot">
     <div class="foot-id">
@@ -565,7 +567,7 @@ function renderDock() {
     { label: '수상·대회', href: '#awards', html: `<span class="app-icon tone-yellow">${glyph('trophy')}</span>` },
     { label: '활동', href: '#leadership', html: `<span class="app-icon tone-purple">${glyph('people')}</span>` },
     { label: '학력', href: '#education', html: `<span class="app-icon tone-white dock-cal"><b>${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][p.weekday]}</b>${p.day}</span>` },
-    { label: '플레이그라운드', href: '#playground', html: `<span class="app-icon tone-red">${glyph('heart')}</span>` },
+    ...(filledMedia(data.playground.items).length ? [{ label: '플레이그라운드', href: '#playground', html: `<span class="app-icon tone-red">${glyph('heart')}</span>` }] : []),
     { label: '연락처', href: '#contact', html: `<span class="app-icon tone-green">${glyph('contact')}</span>` },
   ];
 
@@ -830,7 +832,7 @@ function wheelStops() {
   const els = [
     ...document.querySelectorAll('.folders > .anchor:not(#projects-top)'),
     ...['awards', 'leadership', 'education', 'playground', 'about', 'contact'].map((id) => document.getElementById(id)),
-  ].filter(Boolean);
+  ].filter((el) => el && !el.hidden);
   return [0, ...els.map((el) => el.getBoundingClientRect().top + scrollY - MENUBAR_H)];
 }
 
@@ -1159,7 +1161,7 @@ function fillDetail(i) {
     <h2 id="mDetailTitle">${esc(pr.title)}</h2>
     <p class="m-sum">${esc(pr.summary)}</p>
     <div class="pills">${pr.actions.map(actionLink).join('')}</div>
-    <figure class="media m-media">${media}<figcaption>${esc(pr.media.caption)}</figcaption></figure>
+    ${pr.media.type === 'seat-demo' || pr.media.src ? `<figure class="media m-media">${media}<figcaption>${esc(pr.media.caption)}</figcaption></figure>` : ''}
     <div class="note">
       <div class="note-head" aria-hidden="true"></div>
       <ul class="note-body">${pr.facts.map((f) => `<li><strong>${esc(f.title)}</strong><span>${esc(f.desc)}</span></li>`).join('')}</ul>
@@ -1232,6 +1234,7 @@ function updateDots() {
   const { pager } = phone;
   phone.page = pageIndex(pager.scrollLeft, pager.clientWidth, pager.children.length);
   phone.root.querySelectorAll('.m-dots span').forEach((s, i) => s.classList.toggle('is-on', i === phone.page));
+  phone.root.classList.toggle('on-home', phone.page === 0);
 }
 
 /**

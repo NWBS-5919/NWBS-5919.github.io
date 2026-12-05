@@ -458,3 +458,13 @@ export function flipFrame(from, to, radius) {
   const visibleH = Math.min(to.height, from.height / scale);
   return { x, y, scale, clipBottom: Math.max(0, to.height - visibleH), radius: radius / scale };
 }
+
+/**
+ * 이미지가 실제로 채워진 항목만 남긴다. 비어 있는 칸은 채울 때까지 화면에 내지 않는다.
+ * @template {{src?: string|null}} T
+ * @param {T[]} items 이미지 항목들
+ * @returns {T[]} src가 있는 항목
+ */
+export function filledMedia(items) {
+  return (items ?? []).filter((it) => Boolean(it && it.src));
+}
