@@ -39,6 +39,8 @@ import {
   resolveTimeOfDay,
   relativeLuminance,
   contrastRatio,
+  isTap,
+  TAP_LIMIT,
 } from '../assets/js/lib.js';
 import { readFileSync } from 'node:fs';
 import data from '../assets/js/data.js';
@@ -495,4 +497,54 @@ test('fillLastHeight: 화면보다 짧은 창은 마지막 섹션을 늘려 화�
   assert.equal(fillLastHeight([365, 357], 850), 485, '묶음이면 앞 섹션을 뺀 나머지');
   assert.equal(fillLastHeight([900], 850), 0, '이미 길면 그대로');
   assert.equal(fillLastHeight([], 850), 0);
+});
+
+/* ------------------------------------------------------------ 짧은 탭 */
+
+test('isTap: 10px 미만으로 움직이고 300ms 안에 떼면 탭', () => {
+  assert.equal(isTap(0, 0, 80), true);
+  assert.equal(isTap(6, 7, 299), true, '대각선 9.2px');
+  assert.equal(isTap(-3, 2, 0), true);
+});
+
+test('isTap: 많이 움직였거나 오래 눌렀으면 탭이 아니다', () => {
+  assert.equal(isTap(TAP_LIMIT.move, 0, 50), false, '10px는 이미 넘기기');
+  assert.equal(isTap(8, 8, 50), false, '대각선 11.3px');
+  assert.equal(isTap(-120, 4, 200), false, '가로 스와이프');
+  assert.equal(isTap(0, 0, TAP_LIMIT.ms), false, '300ms는 길게 누르기');
+  assert.equal(isTap(0, 0, -1), false);
+  assert.equal(isTap(NaN, 0, 10), false);
+});
+
+/**
+ * 'rgba(r, g, b, a)' 색을 바탕색 위에 얹은 결과를 '#rrggbb'로 돌려준다.
+ * @param {string} rgba 반투명 색
+ * @param {[number, number, number]} under 바탕색 RGB
+ * @returns {string} 섞인 색
+ */
+function overlay(rgba, under) {
+  const m = rgba.match(/rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)/);
+  assert.ok(m, `rgba 형식이 아님: ${rgba}`);
+  const a = Number(m[4]);
+  return `#${[1, 2, 3].map((i) => Math.round(Number(m[i]) * a + under[i - 1] * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+}
+
+test('폰 밤 모드 카드 글자도 AA(4.5:1)를 넘는다 (카드 뒤가 중간 회색이어도)', () => {
+  const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
+  const v = cssVars(css, '  :root[data-time="night"] .phone');
+  const card = overlay(v['--m-card'], [128, 128, 128]);
+  for (const bg of [card, v['--tile'], v['--note-bg'], v['--window-bg'], v['--clock-face']]) {
+    for (const fg of ['--ink', '--ink-2', '--ink-3']) {
+      const r = contrastRatio(v[fg], bg);
+      assert.ok(r >= 4.5, `${fg} ${v[fg]} on ${bg} = ${r.toFixed(2)}`);
+    }
+  }
+  assert.ok(contrastRatio(v['--m-link'], card) >= 4.5, '복사 버튼 파란 글자');
+});
+
+test('폰 낮 모드 회색 보조 글자도 흰 유리 카드 위에서 AA를 넘는다', () => {
+  const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
+  const v = cssVars(css, '  .phone');
+  const card = overlay(v['--m-card'], [200, 190, 178]); // 낮 방 배경(베이지)을 흐린 정도
+  assert.ok(contrastRatio(v['--ink-3'], card) >= 4.5, `${v['--ink-3']} on ${card}`);
 });

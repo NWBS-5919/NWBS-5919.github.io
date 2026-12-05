@@ -616,3 +616,21 @@ export function contrastRatio(a, b) {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/* ------------------------------------------------------------ 짧은 탭 */
+
+/** 탭으로 보는 최대 이동 거리(px, 미만)와 최대 누른 시간(ms, 미만). 가로 넘기기와 구분하려고 쓴다. */
+export const TAP_LIMIT = Object.freeze({ move: 10, ms: 300 });
+
+/**
+ * 손가락을 댔다 뗀 동작이 짧은 탭인지 판정한다. 이동이 TAP_LIMIT.move px 미만이고
+ * 누른 시간이 TAP_LIMIT.ms 미만이어야 한다. 페이지를 넘기는 스와이프나 길게 누르기는 탭이 아니다.
+ * @param {number} dx 가로 이동(px)
+ * @param {number} dy 세로 이동(px)
+ * @param {number} ms 누르고 있던 시간(ms)
+ * @returns {boolean} 짧은 탭이면 true
+ */
+export function isTap(dx, dy, ms) {
+  if (![dx, dy, ms].every(Number.isFinite) || ms < 0) return false;
+  return Math.hypot(dx, dy) < TAP_LIMIT.move && ms < TAP_LIMIT.ms;
+}

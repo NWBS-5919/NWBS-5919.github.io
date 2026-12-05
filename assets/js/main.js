@@ -26,6 +26,7 @@ import {
   filledMedia,
   parseRank,
   resolveTimeOfDay,
+  isTap,
 } from './lib.js';
 
 const log = createLogger('main');
@@ -1145,6 +1146,31 @@ function projectSubline(pr) {
 }
 
 /**
+ * 폰 Awards 페이지의 수상 카드 하나. 큰 화면처럼 순위를 큰 숫자로("2"+"위") 보여 주고,
+ * 결과물 사진이 있으면 카드 위에 잘리지 않게 넣는다. 순위가 없는 결과 문구는 글자 그대로 쓴다.
+ * @param {object} a data.awards 항목
+ * @returns {string} 마크업
+ */
+function phoneAward(a) {
+  const rank = parseRank(a.result);
+  const visual = a.image?.src
+    ? `<div class="m-award-img"><img src="${esc(a.image.src)}" alt="${esc(a.image.caption ?? '')}" loading="lazy"></div>`
+    : '';
+  const head = rank
+    ? `<div class="ach-rank m-rank tone-ink-${esc(a.tone)}">
+        <p class="m-rank-num" aria-label="${esc(rank.rank)}${esc(rank.unit)}">${esc(rank.rank)}<span>${esc(rank.unit)}</span></p>
+        <div class="ach-name"><strong>${esc(rank.name)}</strong><h3>${esc(a.title)}</h3></div>
+      </div>`
+    : `<div class="ach-rank m-rank"><div class="ach-name">${a.result ? `<strong>${esc(a.result)}</strong>` : ''}<h3>${esc(a.title)}</h3></div></div>`;
+  return `<li class="m-card m-award ${visual ? 'has-img' : ''} ${a.placeholder ? 'is-placeholder' : ''}">
+    ${visual}
+    ${head}
+    <p class="m-desc">${a.placeholder ? esc(a.desc) : orMissing(a.desc, '내용')}</p>
+    ${a.placeholder ? '' : `<p class="m-date">${orMissing(a.date, '날짜')}</p>`}
+  </li>`;
+}
+
+/**
  * 넘기는 페이지 [1]~[4] 중 하나의 마크업을 만든다.
  * @param {number} n 페이지 번호 (1~4)
  * @param {string} title 큰 제목
@@ -1199,16 +1225,7 @@ function renderPhone() {
   </ul>`);
 
   const awards = phonePage(2, 'Awards', sections.awards.sub, `<ul class="m-list">
-    ${data.awards
-      .map(
-        (a) => `<li class="m-card m-award ${a.placeholder ? 'is-placeholder' : ''}">
-          <span class="app-icon tone-${esc(a.tone)}">${glyph(a.icon)}</span>
-          <div class="m-award-head">${a.result ? `<span class="m-badge">${esc(a.result)}</span>` : ''}<h3>${esc(a.title)}</h3></div>
-          <p class="m-desc">${a.placeholder ? esc(a.desc) : orMissing(a.desc, '내용')}</p>
-          ${a.placeholder ? '' : `<p class="m-date">${orMissing(a.date, '날짜')}</p>`}
-        </li>`,
-      )
-      .join('')}
+    ${data.awards.map(phoneAward).join('')}
   </ul>`);
 
   const activities = phonePage(3, 'Activities', sections.leadership.sub, `<ul class="m-list">
@@ -1309,6 +1326,7 @@ function fillDetail(i) {
     <p class="m-eyebrow">Project Nº${i + 1} · ${esc(pr.tab)}</p>
     <h2 id="mDetailTitle">${esc(pr.title)}</h2>
     <p class="m-sum">${esc(pr.summary)}</p>
+    ${pr.featured && pr.stats?.length ? `<dl class="m-stats">${pr.stats.map((st) => `<div><dt>${esc(st.label)}</dt><dd>${esc(st.value)}</dd></div>`).join('')}</dl>` : ''}
     <div class="pills">${pr.actions.map(actionLink).join('')}</div>
     ${pr.media.type === 'seat-demo' || pr.media.src ? `<figure class="media m-media">${media}<figcaption>${esc(pr.media.caption)}</figcaption></figure>` : ''}
     <div class="note">
@@ -1563,6 +1581,33 @@ function leavePhone() {
   recede(false);
 }
 
+/** 첫 화면에서 탭해도 캐릭터 판정으로 넘기지 않는 요소 (위젯·알약·아이콘) */
+const HOME_TAP_SKIP = '.m-widget, .m-pill, .m-icon, a, button';
+
+/**
+ * 첫 화면 빈 곳을 짧게 탭하면 그 좌표를 3D 방의 캐릭터 판정으로 넘긴다.
+ * 폰에서는 #phone이 캔버스를 덮어 캔버스 click이 오지 않기 때문이다.
+ * 가로로 넘기거나 길게 누른 것은 isTap이 걸러 낸다.
+ * @param {HTMLElement} pager 페이지 묶음
+ * @returns {void}
+ */
+function setupHomeTap(pager) {
+  /** @type {{id:number, x:number, y:number, t:number}|null} */
+  let down = null;
+  pager.addEventListener('pointerdown', (e) => {
+    const onHome = phone.page === 0 && e.target.closest('.m-home') && !e.target.closest(HOME_TAP_SKIP);
+    down = onHome && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+  }, { passive: true });
+  pager.addEventListener('pointercancel', () => { down = null; }, { passive: true });
+  pager.addEventListener('pointerup', (e) => {
+    const d = down;
+    down = null;
+    if (!d || d.id !== e.pointerId || phone.busy || phone.open !== null) return;
+    if (!isTap(e.clientX - d.x, e.clientY - d.y, e.timeStamp - d.t)) return;
+    timeState.room?.greetAt?.(e.clientX, e.clientY);
+  }, { passive: true });
+}
+
 /**
  * 폰 화면의 상호작용을 붙인다: 페이지 점, 아이콘·카드·독 누르기, 상세 닫기(버튼·뒤로 가기·Esc).
  * @returns {void}
@@ -1579,6 +1624,8 @@ function setupPhone() {
     },
     { passive: true },
   );
+
+  setupHomeTap(pager);
 
   pager.addEventListener('click', (e) => {
     const icon = e.target.closest('.m-icon');

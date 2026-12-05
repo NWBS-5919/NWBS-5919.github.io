@@ -72,7 +72,7 @@
   color-scheme: light;
 }
 
-/* 밤 모드 토큰. 폰 화면(600px 이하)은 흰 카드 위에 --ink를 쓰는 별도 배치라 3D 방만 밤이 되고 색은 그대로 둔다. */
+/* 밤 모드 토큰 (601px 이상). 폰 화면(600px 이하)의 밤 색은 파일 끝 :root[data-time="night"] .phone 블록에서 따로 정한다. */
 @media (min-width: 601px) {
   :root[data-time="night"] {
     --paper: #14161c;
@@ -1062,6 +1062,16 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
     position: fixed;
     inset: 0;
     z-index: 10;
+    /* 폰 카드 표면. 밤에는 파일 끝 블록에서 어두운 유리로 바뀐다 */
+    --m-card: rgba(255, 255, 255, 0.86);
+    --m-chip: rgba(255, 255, 255, 0.9);
+    --m-chip-solid: #fff;
+    --m-link: var(--link);
+    --m-glass: rgba(43, 38, 34, 0.42);
+    --m-dock: rgba(255, 255, 255, 0.38);
+    --m-dock-line: rgba(255, 255, 255, 0.3);
+    /* 반투명 흰 카드 위 회색 보조 글자(날짜·노트 설명·한 줄 요약)가 흐려서 폰에서만 조금 진하게 */
+    --ink-3: #66676e;
     color: #fff;
     -webkit-tap-highlight-color: transparent;
   }
@@ -1121,7 +1131,7 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
     scroll-snap-stop: always;
   }
   .m-app {
-    background: rgba(43, 38, 34, 0.42);
+    background: var(--m-glass);
     backdrop-filter: blur(30px) saturate(140%);
     -webkit-backdrop-filter: blur(30px) saturate(140%);
   }
@@ -1231,7 +1241,7 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
     padding: 18px;
     border: 0;
     border-radius: 22px;
-    background: rgba(255, 255, 255, 0.86);
+    background: var(--m-card);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
     color: var(--ink);
     font: inherit;
@@ -1256,11 +1266,27 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
   .m-proj-sub { display: block; margin-top: 6px; font-size: 12px; line-height: 1.4; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* [2] Awards */
-  .m-award { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 14px; align-items: center; }
-  .m-award .app-icon { width: 72px; height: 72px; border-radius: 18px; }
-  .m-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 1.5; }
-  .m-award h3 { margin: 6px 0 0; font-size: 16px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; }
-  .m-award.is-placeholder .app-icon { opacity: 0.5; }
+  /* 큰 화면 수상 카드처럼: 결과물 사진(있으면, 잘리지 않게) → 큰 순위 숫자 + 상 이름·대회 이름 → 설명·날짜 */
+  .m-award.has-img { padding-top: 10px; }
+  .m-award-img { margin: 0 -8px 14px; border-radius: 14px; overflow: hidden; background: var(--tile); }
+  .m-award-img img { display: block; width: 100%; height: auto; outline: 1px solid var(--img-outline); outline-offset: -1px; filter: var(--img-dim); }
+  .m-rank { gap: 14px; }
+  .m-rank-num {
+    flex: none;
+    margin: 0;
+    font-family: var(--display);
+    font-size: 58px;
+    font-weight: 800;
+    line-height: 0.86;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
+    color: var(--rank-ink);
+  }
+  .m-rank-num span { margin-left: 2px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .m-award .ach-name strong { font-size: 16px; }
+  .m-award .ach-name h3 { font-size: 13.5px; }
+  .m-award .m-desc { margin-top: 14px; }
+  .m-award.is-placeholder { opacity: 0.6; }
 
   /* [3] Activities · [4] Education */
   .m-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 14px; align-items: center; }
@@ -1290,7 +1316,7 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
   .m-more .about-body { grid-template-columns: 1fr; gap: 24px; padding: 24px 20px 20px; }
   .m-more .about-body p:not(.eyebrow) { font-size: 15.5px; }
   .m-more .next-toggle { min-height: 44px; padding: 0 10px; margin: 14px 0 0 -10px; }
-  .m-more .footer { padding: 22px 20px; border: 0; border-radius: 22px; background: rgba(255, 255, 255, 0.86); color: var(--ink); }
+  .m-more .footer { padding: 22px 20px; border: 0; border-radius: 22px; background: var(--m-card); color: var(--ink); }
   .m-more .foot { grid-template-columns: 1fr; gap: 20px; }
   .m-more .copy { width: 100%; min-height: 44px; padding: 10px 14px; }
   .m-more .foot-links { gap: 0; }
@@ -1322,8 +1348,8 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
     align-items: center;
     justify-content: space-evenly;
     border-radius: 32px;
-    background: rgba(255, 255, 255, 0.38);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: var(--m-dock);
+    border: 1px solid var(--m-dock-line);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
     backdrop-filter: blur(24px) saturate(160%);
     -webkit-backdrop-filter: blur(24px) saturate(160%);
@@ -1410,8 +1436,8 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
     padding: 0 14px 0 10px;
     border: 0;
     border-radius: 999px;
-    background: #fff;
-    color: var(--link);
+    background: var(--m-chip-solid);
+    color: var(--m-link);
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
@@ -1421,7 +1447,7 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
   .m-back::before { content: ""; position: absolute; inset: -4px -4px; } /* 누르는 영역 44px */
   .m-detail-name { max-width: 44vw; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 0.2s; }
   .m-detail-bar.is-scrolled .m-detail-name { opacity: 1; }
-  .m-count { justify-self: end; display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.88); color: var(--ink); font-family: var(--mono); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .m-count { justify-self: end; display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--m-chip); color: var(--ink); font-family: var(--mono); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .m-detail-body { padding: 18px max(20px, env(safe-area-inset-right, 0px)) calc(var(--m-hb) + 48px) max(20px, env(safe-area-inset-left, 0px)); }
   .m-eyebrow { margin: 0; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.72); }
   .m-detail-body h2 { margin: 10px 0 0; font-family: var(--display); font-size: 26px; font-weight: 700; line-height: 1.3; letter-spacing: -0.025em; text-wrap: balance; color: #fff; }
@@ -1443,7 +1469,7 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
   .m-detail-body .note-body span { font-size: 14px; line-height: 1.5; }
   .m-tags-title { margin: 22px 0 0; font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, 0.8); }
   .m-tags { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .m-tags li { padding: 4px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.9); color: var(--ink); font-family: var(--mono); font-size: 12px; }
+  .m-tags li { padding: 4px 12px; border-radius: 999px; background: var(--m-chip); color: var(--ink); font-family: var(--mono); font-size: 12px; }
   .m-next { position: relative; margin-top: 24px; padding: 18px 44px 18px 20px; cursor: pointer; transition: transform 0.18s var(--m-ease); }
   .m-next span:first-child { display: block; font-size: 12px; color: var(--ink-3); }
   .m-next strong { display: block; margin-top: 4px; font-size: 16px; font-weight: 700; line-height: 1.4; }
@@ -1478,3 +1504,84 @@ img.media-img, .w-photo img.photo, img.pg-img, img.ach-img { outline: 1px solid 
 :root[data-time="evening"] .room-stage { background: #ecd0b4; }
 :root[data-time="night"] .room-stage { background: #1a1c26; }
 :root[data-time="night"] .room-loading { color: rgba(242, 243, 247, 0.66); }
+
+/* 폰 화면 손질 2: 밤 모드·페이지 점과 내용이 겹치지 않게·대표작 수치 */
+@media (max-width: 600px) {
+  /* 밤: 카드·위젯·독·상세 노트까지 어두운 유리. 저녁은 낮과 같은 색을 쓴다(이 블록은 night만) */
+  :root[data-time="night"] .phone {
+    --m-card: rgba(30, 32, 40, 0.86);
+    --m-chip: rgba(30, 32, 40, 0.86);
+    --m-chip-solid: #2a2d36;
+    --m-link: #8db4f5;
+    --m-glass: rgba(16, 18, 24, 0.5);
+    --m-dock: rgba(30, 32, 40, 0.55);
+    --m-dock-line: rgba(255, 255, 255, 0.1);
+    --ink: #f2f3f7;
+    --ink-2: #c9cdd6;
+    --ink-3: #aeb3bf;
+    --line: rgba(255, 255, 255, 0.09);
+    --tile: #1c1e25;
+    --widget: rgba(28, 30, 38, 0.78);
+    --widget-line: rgba(255, 255, 255, 0.09);
+    --clock-face: #23262e;
+    --clock-hand: #f2f3f7;
+    --clock-tick: #6b7080;
+    --note-bg: #23262e;
+    --note-line: rgba(255, 255, 255, 0.08);
+    --note-head-a: #c9ad4f;
+    --note-head-b: #b39540;
+    --note-head-line: #8f7834;
+    --window-bg: #1c1e25;
+    --window-line: rgba(255, 255, 255, 0.1);
+    --win-bar-a: #2a2d36;
+    --win-bar-b: #24272f;
+    --tab-ink: #aeb3bf;
+    --img-outline: rgba(255, 255, 255, 0.12);
+    --img-dim: brightness(0.9);
+    --attach-a: #1f2128;
+    --attach-b: #1b1d23;
+    --attach-line: #3a3d47;
+    --polaroid: #1c1e25;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
+    --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.3), 0 24px 60px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  }
+  :root[data-time="night"] .phone .m-card { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+  :root[data-time="night"] .phone .m-ghost { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.45); box-shadow: none; }
+  :root[data-time="night"] .phone .m-yc { color: #0c0c0e; } /* 흰 YC 아이콘 글자는 밤에도 검정 */
+  :root[data-time="night"] .phone .m-chev { color: #7d828f; }
+  :root[data-time="night"] .phone .copy span { color: var(--m-link); }
+  :root[data-time="night"] .phone .m-detail { background: rgba(16, 18, 24, 0.6); }
+  :root[data-time="night"] .phone .m-detail-bar.is-scrolled { background: rgb(22, 24, 30); }
+  :root[data-time="night"] .phone:not(.on-home) .m-dots { background: rgba(16, 18, 24, 0.5); }
+  :root[data-time="night"] .phone .m-home::before { background: linear-gradient(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0)); }
+
+  /* 페이지 점·독 뒤로 내용이 들어가면 흐려지게: 독 위 120px부터 위로 36px 동안 서서히 사라진다.
+     점은 사라진 구간(독 위 98~117px)에 있어 글자와 겹쳐 보이지 않는다.
+     아래 여백은 사라지는 구간 위까지라 끝까지 내리면 마지막 내용(연락처)이 온전히 보인다. */
+  .m-scroll {
+    --m-fade-end: calc(var(--m-dock-b) + 86px + 34px);
+    --m-fade-start: calc(var(--m-fade-end) + 36px);
+    padding-bottom: calc(var(--m-fade-start) + 8px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - var(--m-fade-start)), transparent calc(100% - var(--m-fade-end)));
+    mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - var(--m-fade-start)), transparent calc(100% - var(--m-fade-end)));
+  }
+
+  /* 대표작 상세: 제목·소개 아래 핵심 수치 3개 (큰 화면 대표작 폴더와 같은 값) */
+  .m-stats { margin: 22px 0 0; padding: 0; display: grid; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+  .m-stats div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.2); }
+  .m-stats dd {
+    order: -1;
+    margin: 0;
+    font-family: var(--display);
+    font-size: 30px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: #fff;
+  }
+  .m-stats dt { min-width: 0; font-size: 13px; line-height: 1.35; text-align: right; color: rgba(255, 255, 255, 0.78); }
+  .m-stats + .pills { margin-top: 22px; }
+}

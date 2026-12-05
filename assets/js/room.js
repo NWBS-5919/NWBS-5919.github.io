@@ -470,9 +470,10 @@ function sampleBody(mesh, root, step = 3) {
  *   compactView: true면 벽 포스터를 숨긴다. 폰에서 위젯 사이로 포스터가 비치는 것을 막는다.
  *   labels.hello가 있으면 캐릭터를 클릭했을 때 잠깐 그 문구를 보여 준다.
  *   timeOfDay: 처음 시간대 ('day' | 'evening' | 'night', 기본 'day').
- * @returns {Promise<{setTimeOfDay: (phase: 'day'|'evening'|'night', opts?: {instant?: boolean}) => void}>}
+ * @returns {Promise<{setTimeOfDay: (phase: 'day'|'evening'|'night', opts?: {instant?: boolean}) => void, greetAt: (clientX: number, clientY: number) => boolean}>}
  *   모델을 다 불러오면 방 조작 함수를 돌려준다. 실패하면 거부된다.
  *   setTimeOfDay: 조명·창밖을 그 시간대로 TOD_SEC초 동안 옮긴다 (still이거나 instant면 바로).
+ *   greetAt: 화면 좌표가 캐릭터에 닿으면 인사하고 true를 돌려준다.
  */
 export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0, compactView = () => false, timeOfDay = 'day' }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -1203,6 +1204,18 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
         return;
       }
       lookAnim = { from: look, to: target, t: 0 };
+    },
+    /**
+     * 화면의 한 점(clientX, clientY)이 캐릭터를 가리키면 인사한다. 캔버스 위를 다른 층이 덮고 있는
+     * 폰 화면에서 탭 좌표를 넘겨 쓴다(캔버스 click과 같은 판정).
+     * @param {number} clientX 화면 x
+     * @param {number} clientY 화면 y
+     * @returns {boolean} 캐릭터에 맞아 인사했으면 true
+     */
+    greetAt(clientX, clientY) {
+      if (!hitsCharacter(clientX, clientY)) return false;
+      greet().catch((err) => log.warn('인사 중 오류', err));
+      return true;
     },
   };
 
