@@ -43,3 +43,5 @@ scripts/                미리보기 변환 스크립트
 - 첫 화면 3D 방의 가구 높이는 모델의 앉은 자세·타이핑 자세를 재서 room.js가 자동으로 맞춘다. 모델을 바꾸면 자리(SPOTS)만 확인하면 된다. 3D를 못 띄우면 data.room.fallback 그림이 나온다.
 - 폰(≤600px)은 별도 DOM(#phone, main.js 폰 블록 + style.css 끝의 600px 미디어쿼리)으로 아이폰 홈 화면처럼 보인다: 3D 방 배경화면, 옆으로 넘기는 5페이지, 카드·아이콘에서 퍼지는 상세. 601px 이상 화면은 이 블록의 영향을 받지 않아야 한다. 휠 넘기기는 폰에서 꺼진다.
 - 프로젝트 폴더는 sticky로 겹쳐 쌓이므로, 페이지 안 링크는 main.js의 setupInPageLinks가 처리하고 폴더 앞의 .anchor가 실제 목적지다.
+- 시간대(낮 6~17시·저녁 17~19시·밤 19~6시, 서울 기준)는 main.js가 1분마다 확인해 html[data-time]과 room.js의 setTimeOfDay에 적용한다. 메뉴 막대 점은 자동·낮·저녁·밤 선택(localStorage 'timeOfDay'), URL ?time=night로 강제할 수 있다. 밤 색은 style.css의 :root[data-time="night"] 토큰(601px 이상만)에서 바꾼다.
+- 프로젝트에 featured: true와 stats를 주면 대표작 배치가 된다. stats 값은 그 프로젝트 facts에 있는 수치만 쓴다(테스트가 확인).

@@ -68,6 +68,107 @@ const HELLO_MS = 1600;
 const HEART_SEC = 1.5;
 /** 앉거나 누워 있을 때 머리만 끄덕이는 시간 (초)과 크기 (라디안) */
 const HEAD_NOD = { sec: 0.9, angle: 0.28 };
+/** 시간대가 바뀔 때 조명이 옮겨 가는 시간 (초) */
+const TOD_SEC = 0.8;
+
+/**
+ * 시간대별 조명과 창밖 하늘. 낮은 원래 장면 그대로다.
+ * hemi*: 주변광(하늘색·바닥색·세기), sun*: 해(그림자를 만드는 빛), win*: 창가 점광, lamp: 책상 위 따뜻한 점광 세기,
+ * clear: 캔버스 바탕색, sky: 창밖 그림(위·가운데·아래 색, 구름, 노을 해, 별, 달)
+ */
+const TIME_LOOKS = {
+  day: {
+    hemiSky: '#ffffff', hemiGround: '#d9c4a5', hemi: 1.7,
+    sun: '#fff4e0', sunI: 2.3,
+    win: '#dff1ff', winI: 4,
+    lamp: 0,
+    clear: '#f6efe4',
+    sky: { top: '#9fd0f0', mid: '#c3e2f5', bottom: '#e6f4fb', cloud: '#ffffff', cloudA: 1, glow: '#fff3c4', glowA: 0, starA: 0, moonA: 0 },
+  },
+  evening: {
+    hemiSky: '#ffd6ae', hemiGround: '#b98a6a', hemi: 1.2,
+    sun: '#ff9d5c', sunI: 1.9,
+    win: '#ffb27a', winI: 3.6,
+    lamp: 2.5,
+    clear: '#ecd0b4',
+    sky: { top: '#6f7fb8', mid: '#f2a37a', bottom: '#ffd59a', cloud: '#ffc6a3', cloudA: 0.85, glow: '#fff3c4', glowA: 0.95, starA: 0, moonA: 0 },
+  },
+  night: {
+    hemiSky: '#7f8cc4', hemiGround: '#2e2a3a', hemi: 0.42,
+    sun: '#8fa3e0', sunI: 0.3,
+    win: '#6f86d6', winI: 1.6,
+    lamp: 7,
+    clear: '#1a1c26',
+    sky: { top: '#0b1230', mid: '#16224a', bottom: '#273a6c', cloud: '#3a4670', cloudA: 0.35, glow: '#fff3c4', glowA: 0, starA: 1, moonA: 1 },
+  },
+};
+
+/** 밤하늘 별 위치 (128×128 캔버스 기준 x, y, 반지름) */
+const STARS = [[12, 14, 1.2], [28, 30, 0.9], [48, 10, 1.1], [70, 22, 0.8], [84, 8, 1.3], [110, 18, 0.9], [118, 44, 1], [20, 56, 0.8], [58, 48, 1], [100, 60, 0.8], [36, 76, 0.9], [76, 70, 0.7]];
+
+/**
+ * 두 시간대 모습 사이를 보간한다. 색 문자열은 색으로, 숫자는 숫자로, 객체는 안쪽까지 섞는다.
+ * @param {object} a 시작 모습
+ * @param {object} b 끝 모습
+ * @param {number} t 0~1
+ * @returns {object} 섞인 모습
+ */
+function mixLook(a, b, t) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const k of Object.keys(b)) {
+    const x = a[k], y = b[k];
+    if (typeof y === 'number') out[k] = x + (y - x) * t;
+    else if (typeof y === 'string') out[k] = `#${new THREE.Color(x).lerp(new THREE.Color(y), t).getHexString()}`;
+    else out[k] = mixLook(x, y, t);
+  }
+  return out;
+}
+
+/**
+ * 창밖 하늘을 그린다. 낮에는 구름, 저녁에는 지평선 쪽 노을 해, 밤에는 별과 달.
+ * @param {CanvasRenderingContext2D} g 128×128 캔버스
+ * @param {typeof TIME_LOOKS.day.sky} k 하늘 모습
+ * @returns {void}
+ */
+function drawSky(g, k) {
+  const gr = g.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, k.top);
+  gr.addColorStop(0.55, k.mid);
+  gr.addColorStop(1, k.bottom);
+  g.globalAlpha = 1;
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  if (k.glowA > 0.01) {
+    const rg = g.createRadialGradient(92, 118, 4, 92, 118, 60);
+    rg.addColorStop(0, k.glow);
+    rg.addColorStop(0.25, k.glow);
+    rg.addColorStop(1, 'rgba(255,243,196,0)');
+    g.globalAlpha = k.glowA;
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
+  }
+  if (k.starA > 0.01) {
+    g.globalAlpha = k.starA;
+    g.fillStyle = '#ffffff';
+    for (const [x, y, r] of STARS) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+  }
+  if (k.moonA > 0.01) {
+    g.globalAlpha = k.moonA;
+    g.fillStyle = '#f4f1de';
+    g.beginPath(); g.arc(96, 30, 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = k.top; // 초승달 모양으로 한쪽을 가린다
+    g.beginPath(); g.arc(100, 27, 8, 0, Math.PI * 2); g.fill();
+  }
+  if (k.cloudA > 0.01) {
+    g.globalAlpha = k.cloudA;
+    g.fillStyle = k.cloud;
+    [[30, 40, 14], [44, 36, 18], [60, 42, 12], [92, 80, 10], [104, 76, 14]].forEach(([x, y, r]) => {
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    });
+  }
+  g.globalAlpha = 1;
+}
 
 /* ------------------------------------------------------------ 작은 도구 */
 
@@ -248,10 +349,10 @@ function toWorld(o, yaw, at) {
 /**
  * 바닥·벽·창문·장식처럼 캐릭터 자세와 상관없는 것들을 놓는다.
  * @param {THREE.Scene} scene 장면
- * @returns {{poster?: THREE.Mesh}} 나중에 켜고 끌 소품
+ * @returns {{poster?: THREE.Mesh, sky?: THREE.CanvasTexture}} 나중에 켜고 끌 소품, 시간대에 따라 다시 그릴 창밖 하늘
  */
 function buildShell(scene) {
-  /** @type {{poster?: THREE.Mesh}} */
+  /** @type {{poster?: THREE.Mesh, sky?: THREE.CanvasTexture}} */
   const shell = {};
   const { x0, x1, z0, zFront, wallH } = ROOM;
   const W = x1 - x0, D = zFront - z0;
@@ -275,17 +376,8 @@ function buildShell(scene) {
   // 창문 (뒷벽 가운데)
   const wx = -0.2, wy = 1.6, ww = 2.4, wh = 1.9;
   box(scene, ww + 0.22, wh + 0.22, 0.08, C.frame, wx, wy - 0.11, z0 + 0.04, 0.04);
-  const sky = canvasTexture(128, 128, (g) => {
-    const gr = g.createLinearGradient(0, 0, 0, 128);
-    gr.addColorStop(0, '#9fd0f0');
-    gr.addColorStop(1, '#e6f4fb');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#ffffff';
-    [[30, 40, 14], [44, 36, 18], [60, 42, 12], [92, 80, 10], [104, 76, 14]].forEach(([x, y, r]) => {
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    });
-  });
+  const sky = canvasTexture(128, 128, (g) => drawSky(g, TIME_LOOKS.day.sky));
+  shell.sky = sky;
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), new THREE.MeshBasicMaterial({ map: sky }));
   pane.position.set(wx, wy + wh / 2, z0 + 0.09);
   scene.add(pane);
@@ -377,9 +469,12 @@ function sampleBody(mesh, root, step = 3) {
  *   캐릭터를 위젯과 아이콘 사이에 두려고 쓴다. 기본은 0이라 다른 화면에는 영향이 없다.
  *   compactView: true면 벽 포스터를 숨긴다. 폰에서 위젯 사이로 포스터가 비치는 것을 막는다.
  *   labels.hello가 있으면 캐릭터를 클릭했을 때 잠깐 그 문구를 보여 준다.
- * @returns {Promise<void>} 모델을 다 불러오면 끝난다. 실패하면 거부된다.
+ *   timeOfDay: 처음 시간대 ('day' | 'evening' | 'night', 기본 'day').
+ * @returns {Promise<{setTimeOfDay: (phase: 'day'|'evening'|'night', opts?: {instant?: boolean}) => void}>}
+ *   모델을 다 불러오면 방 조작 함수를 돌려준다. 실패하면 거부된다.
+ *   setTimeOfDay: 조명·창밖을 그 시간대로 TOD_SEC초 동안 옮긴다 (still이거나 instant면 바로).
  */
-export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0, compactView = () => false }) {
+export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0, compactView = () => false, timeOfDay = 'day' }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -390,7 +485,8 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
 
-  scene.add(new THREE.HemisphereLight('#ffffff', '#d9c4a5', 1.7));
+  const hemi = new THREE.HemisphereLight('#ffffff', '#d9c4a5', 1.7);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff4e0', 2.3);
   sun.position.set(5, 11, 9);
   sun.castShadow = true;
@@ -539,6 +635,37 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   sticker.position.set(0.2, 0.42, 0.02);
   lid.add(sticker);
   cyl(scene, 0.09, 0.08, 0.2, '#ffffff', handsW.x + 0.85, deskTop, lapZ - 0.05); // 머그컵
+  // 저녁·밤에 켜지는 책상 위 따뜻한 불빛 (노트북 화면과 스탠드 불빛 느낌)
+  const deskLamp = new THREE.PointLight('#ffb866', 0, 5.5, 1.5);
+  deskLamp.position.set(handsW.x, deskTop + 0.85, lapZ + 0.1);
+  scene.add(deskLamp);
+
+  // ----- 시간대 (낮·저녁·밤)
+  let look = TIME_LOOKS[timeOfDay] ?? TIME_LOOKS.day;
+  /** @type {null | {from: object, to: object, t: number}} 진행 중인 시간대 전환 */
+  let lookAnim = null;
+  const skyCtx = shell.sky?.image.getContext('2d');
+  /**
+   * 시간대 모습을 조명·바탕색·창밖에 적용한다.
+   * @param {typeof TIME_LOOKS.day} k 모습
+   * @returns {void}
+   */
+  function applyLook(k) {
+    hemi.color.set(k.hemiSky);
+    hemi.groundColor.set(k.hemiGround);
+    hemi.intensity = k.hemi;
+    sun.color.set(k.sun);
+    sun.intensity = k.sunI;
+    windowLight.color.set(k.win);
+    windowLight.intensity = k.winI;
+    deskLamp.intensity = k.lamp;
+    renderer.setClearColor(k.clear);
+    if (skyCtx) {
+      drawSky(skyCtx, k.sky);
+      shell.sky.needsUpdate = true;
+    }
+  }
+  applyLook(look);
   plant(scene, deskX - 1.0, deskNear + 0.55, 0.35, deskTop);
 
   // 의자: 비어 있을 땐 옆에 빼 두고, 앉을 때 엉덩이 밑으로 밀어 넣는다
@@ -1013,6 +1140,13 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    * @returns {void}
    */
   function frame(dt) {
+    if (lookAnim) {
+      lookAnim.t = Math.min(1, lookAnim.t + dt / TOD_SEC);
+      const e = lookAnim.t * lookAnim.t * (3 - 2 * lookAnim.t); // 부드럽게 시작하고 멈춘다
+      look = lookAnim.t >= 1 ? lookAnim.to : mixLook(lookAnim.from, lookAnim.to, e);
+      applyLook(look);
+      if (lookAnim.t >= 1) lookAnim = null;
+    }
     mixer.update(dt);
     stepGreet(dt);
     if (!greetHold) {
@@ -1050,10 +1184,32 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     if (still) frame(0);
   }).observe(container);
 
+  /** 밖에서 쓰는 방 조작 함수 */
+  const api = {
+    /**
+     * 시간대를 바꾼다. 움직임 줄이기(still)거나 instant면 바로, 아니면 TOD_SEC초 동안 옮긴다.
+     * @param {'day'|'evening'|'night'} phase 시간대
+     * @param {{instant?: boolean}} [opts] instant: 보간 없이 바로
+     * @returns {void}
+     */
+    setTimeOfDay(phase, { instant = false } = {}) {
+      const target = TIME_LOOKS[phase];
+      if (!target) return;
+      if (still || instant) {
+        lookAnim = null;
+        look = target;
+        applyLook(look);
+        frame(0);
+        return;
+      }
+      lookAnim = { from: look, to: target, t: 0 };
+    },
+  };
+
   container.classList.add('is-ready');
   if (still) {
     frame(0);
-    return;
+    return api;
   }
   new IntersectionObserver(([e]) => {
     onScreen = e.isIntersecting;
@@ -1070,4 +1226,5 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   run().catch((err) => log.error('행동 반복 중 오류', err));
   clock.getDelta();
   loop();
+  return api;
 }

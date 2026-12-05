@@ -23,6 +23,8 @@ import {
   pageIndex,
   flipFrame,
   filledMedia,
+  parseRank,
+  resolveTimeOfDay,
 } from './lib.js';
 
 const log = createLogger('main');
@@ -116,50 +118,96 @@ function actionLink(action) {
 
 /* ----------------------------------------------------------- 메뉴 막대 */
 
-const WALLPAPERS = [
-  { id: 'mist', label: '안개' },
-  { id: 'sky', label: '하늘' },
-  { id: 'sage', label: '세이지' },
+/**
+ * 메뉴 막대 점으로 고르는 시간대. 기본은 자동(서울 시간)이고, 고르면 그 값으로 고정해 저장한다.
+ * 예전에는 바탕화면 색을 고르는 점이었지만, 첫 화면을 3D 방이 덮어 색이 거의 보이지 않아 시간대 선택으로 바꿨다.
+ */
+const TIME_CHOICES = [
+  { id: 'auto', label: '자동 (서울 시간)' },
+  { id: 'day', label: '낮' },
+  { id: 'evening', label: '저녁' },
   { id: 'night', label: '밤' },
 ];
+const TIME_KEY = 'timeOfDay';
+/** 1분마다 시간대를 다시 확인한다 */
+const TIME_CHECK_MS = 60 * 1000;
+
+const timeState = {
+  /** @type {string} 사용자가 고른 값 ('auto' | 'day' | 'evening' | 'night') */
+  choice: 'auto',
+  /** @type {string|null} 지금 적용된 시간대 */
+  phase: null,
+  /** @type {null | {setTimeOfDay: (phase:string, opts?:{instant?:boolean}) => void}} 3D 방 조작 */
+  room: null,
+};
 
 /**
- * 바탕화면 테마를 적용하고 저장한다.
- * @param {string} id 바탕화면 id
- * @returns {void}
+ * 저장된 선택과 URL의 ?time= 강제값을 읽는다. URL 값이 있으면 그것이 우선하고 저장하지 않는다.
+ * @returns {string} 'auto' | 'day' | 'evening' | 'night'
  */
-function applyWallpaper(id) {
-  document.documentElement.dataset.wall = id;
-  document.querySelectorAll('.wall-dot').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.wall === id)));
+function readTimeChoice() {
+  const valid = (v) => TIME_CHOICES.some((c) => c.id === v);
+  const forced = new URLSearchParams(location.search).get('time');
+  if (valid(forced)) return forced;
   try {
-    localStorage.setItem('wallpaper', id);
+    const saved = localStorage.getItem(TIME_KEY);
+    if (valid(saved)) return saved;
   } catch {
-    /* 저장소를 쓸 수 없으면 이번 방문에만 적용 */
+    /* 저장소를 쓸 수 없으면 자동 */
   }
+  return 'auto';
 }
 
 /**
- * 메뉴 막대의 이름, 바탕화면 선택, 시계를 채운다.
+ * 지금 선택과 서울 시각으로 시간대를 정해 사이트(html[data-time])와 3D 방에 적용한다. 바뀐 것이 없으면 아무것도 하지 않는다.
+ * @param {{instant?: boolean}} [opts] instant: 방 조명을 보간 없이 바로 바꾼다
+ * @returns {void}
+ */
+function applyTimeOfDay({ instant = false } = {}) {
+  const phase = resolveTimeOfDay(timeState.choice, getZonedParts(new Date()).hour);
+  document.querySelectorAll('.wall-dot').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.time === timeState.choice)));
+  if (phase === timeState.phase) return;
+  timeState.phase = phase;
+  document.documentElement.dataset.time = phase;
+  timeState.room?.setTimeOfDay(phase, { instant });
+  log.debug('시간대', phase, `(선택: ${timeState.choice})`);
+}
+
+/**
+ * 메뉴 막대의 점으로 시간대를 고른다. 자동을 고르면 저장값을 지운다.
+ * @param {string} id 'auto' | 'day' | 'evening' | 'night'
+ * @returns {void}
+ */
+function chooseTimeOfDay(id) {
+  timeState.choice = id;
+  try {
+    if (id === 'auto') localStorage.removeItem(TIME_KEY);
+    else localStorage.setItem(TIME_KEY, id);
+  } catch {
+    /* 이번 방문에만 적용 */
+  }
+  applyTimeOfDay();
+}
+
+/**
+ * 메뉴 막대의 이름, 시간대 선택 점, 시계를 채운다.
  * @returns {void}
  */
 function renderMenubar() {
   $('#mbMark').textContent = data.profile.initials;
   $('#mbName').textContent = data.profile.name;
   $('#mbRole').textContent = data.profile.role;
-  $('#walls').innerHTML = WALLPAPERS.map(
-    (w) => `<button type="button" class="wall-dot" role="radio" data-wall="${w.id}" aria-label="${w.label} 바탕화면" title="${w.label}"></button>`,
+  $('#walls').setAttribute('aria-label', '시간대 바꾸기');
+  $('#walls').innerHTML = TIME_CHOICES.map(
+    (c) => `<button type="button" class="wall-dot" role="radio" data-time="${c.id}" aria-label="${c.label}" title="${c.label}"></button>`,
   ).join('');
   $('#walls').addEventListener('click', (e) => {
     const btn = e.target.closest('.wall-dot');
-    if (btn) applyWallpaper(btn.dataset.wall);
+    if (btn) chooseTimeOfDay(btn.dataset.time);
   });
-  let saved = 'mist';
-  try {
-    saved = localStorage.getItem('wallpaper') || 'mist';
-  } catch {
-    /* 기본값 사용 */
-  }
-  applyWallpaper(WALLPAPERS.some((w) => w.id === saved) ? saved : 'mist');
+  timeState.choice = readTimeChoice();
+  applyTimeOfDay({ instant: true });
+  setInterval(applyTimeOfDay, TIME_CHECK_MS);
 }
 
 /* ------------------------------------------------------------ 바탕화면 */
@@ -283,6 +331,7 @@ function startRoom() {
       mountRoom(stage, {
         labels: data.room.status,
         still: reduceMotion,
+        timeOfDay: timeState.phase ?? 'day',
         sidePanels: () => {
           if (!matchMedia('(min-width: 1281px)').matches) return { left: 0, right: 0 };
           const left = $('.desk-widgets')?.getBoundingClientRect().right ?? 0;
@@ -299,6 +348,11 @@ function startRoom() {
         },
       }),
     )
+    .then((api) => {
+      timeState.room = api ?? null;
+      // 불러오는 동안 시간대가 바뀌었으면 맞춘다
+      if (timeState.phase) timeState.room?.setTimeOfDay(timeState.phase, { instant: true });
+    })
     .catch(fallback);
 }
 
@@ -359,6 +413,7 @@ function orMissing(value, _label) {
 
 /**
  * Awards & Competitions 섹션을 그린다.
+ * 카드 위쪽은 결과물 사진(잘리지 않게) 또는 트로피 색 면, 그 아래 큰 순위 숫자와 상 이름·대회 이름.
  * @returns {void}
  */
 function renderAwards() {
@@ -366,15 +421,24 @@ function renderAwards() {
     ${sectionHead(data.sections.awards, 'awards-title')}
     <ul class="ach-grid">
       ${data.awards
-        .map(
-          (a) => `<li class="ach reveal ${a.placeholder ? 'is-placeholder' : ''}">
-            <div class="ach-box"><span class="app-icon tone-${esc(a.tone)}">${glyph(a.icon)}</span>
-              ${a.result ? `<span class="ach-badge">${esc(a.result)}</span>` : ''}</div>
-            <h3>${esc(a.title)}</h3>
-            <p>${a.placeholder ? esc(a.desc) : orMissing(a.desc, '내용')}</p>
+        .map((a) => {
+          const rank = parseRank(a.result);
+          const visual = a.image?.src
+            ? `<div class="ach-visual has-img"><img class="ach-img" src="${esc(a.image.src)}" alt="${esc(a.image.caption ?? '')}" loading="lazy"></div>`
+            : `<div class="ach-visual tone-${esc(a.tone)}"><span class="ach-glyph" aria-hidden="true">${glyph(a.icon)}</span></div>`;
+          const head = rank
+            ? `<div class="ach-rank tone-ink-${esc(a.tone)}">
+                <p class="ach-num" aria-label="${esc(rank.rank)}${esc(rank.unit)}">${esc(rank.rank)}<span>${esc(rank.unit)}</span></p>
+                <div class="ach-name"><strong>${esc(rank.name)}</strong><h3>${esc(a.title)}</h3></div>
+              </div>`
+            : `<div class="ach-rank"><div class="ach-name">${a.result ? `<strong>${esc(a.result)}</strong>` : ''}<h3>${esc(a.title)}</h3></div></div>`;
+          return `<li class="ach reveal ${a.placeholder ? 'is-placeholder' : ''}">
+            ${visual}
+            ${head}
+            <p class="ach-desc">${a.placeholder ? esc(a.desc) : orMissing(a.desc, '내용')}</p>
             ${a.placeholder ? '' : `<p class="ach-date">${orMissing(a.date, '날짜')}</p>`}
-          </li>`,
-        )
+          </li>`;
+        })
         .join('')}
     </ul></div>`;
 }
@@ -424,42 +488,90 @@ function renderEducation() {
 /* ------------------------------------------------------------ 프로젝트 */
 
 /**
+ * 프로젝트 메모(노란 메모지) 마크업을 만든다.
+ * @param {{title:string, desc:string}[]} facts 메모 항목
+ * @param {string} [cls=''] 추가 클래스 (is-compact: 두 칸으로 촘촘하게)
+ * @returns {string} 마크업
+ */
+function noteCard(facts, cls = '') {
+  return `<div class="note ${cls}">
+    <div class="note-head" aria-hidden="true"></div>
+    <ul class="note-body">
+      ${facts.map((f) => `<li><strong>${esc(f.title)}</strong><span>${esc(f.desc)}</span></li>`).join('')}
+    </ul>
+  </div>`;
+}
+
+/**
+ * 프로젝트 사진(또는 좌석 데모) 마크업을 만든다. 사진은 원래 비율 그대로 보여 준다(자르지 않는다).
+ * @param {object} pr data.projects 항목
+ * @returns {string} 마크업, 보여 줄 것이 없으면 빈 문자열
+ */
+function projectMedia(pr) {
+  if (pr.media.type !== 'seat-demo' && !pr.media.src) return '';
+  const body = pr.media.type === 'seat-demo'
+    ? `<div class="window demo-win"><div class="win-bar"><i></i><i></i><i></i><span>seat-monitor.app</span></div><canvas id="seatCanvas" aria-label="좌석 6개의 이용 상태를 보여주는 시뮬레이션"></canvas></div>`
+    : imageOrAttach(pr.media, 'media-img');
+  return `<figure class="media">${body}<figcaption>${esc(pr.media.caption)}</figcaption></figure>`;
+}
+
+/**
+ * 폴더 안 글 부분(번호·제목·소개·버튼)을 만든다. 대표작이면 핵심 수치도 넣는다.
+ * @param {object} pr data.projects 항목
+ * @param {number} i 순서 (0부터)
+ * @returns {string} 마크업
+ */
+function projectText(pr, i) {
+  const stats = pr.featured && pr.stats?.length
+    ? `<dl class="stats">${pr.stats
+      .map((st) => `<div><dt>${esc(st.label)}</dt><dd>${esc(st.value)}</dd></div>`)
+      .join('')}</dl>`
+    : '';
+  return `<div class="folder-text">
+    <p class="eyebrow">Project Nº${i + 1}</p>
+    <h2 id="${esc(pr.id)}-title">${esc(pr.title)}</h2>
+    <p class="folder-sum">${esc(pr.summary)}</p>
+    ${stats}
+    <div class="pills">${pr.actions.map(actionLink).join('')}</div>
+  </div>`;
+}
+
+/**
  * 프로젝트 폴더 묶음을 그린다. 화면에서는 스크롤할 때 폴더가 차례로 겹쳐 쌓인다.
+ * 배치는 세 가지다.
+ *  - 대표작(featured): 사진을 크게 왼쪽에, 오른쪽 좁은 칸에 글과 핵심 수치. 메모는 사진 아래에 두 칸으로.
+ *  - 사진이 있는 프로젝트: 사진 왼쪽, 글과 메모 오른쪽.
+ *  - 사진이 없는 프로젝트: 글 왼쪽, 메모 오른쪽.
+ * 앞 폴더 앵커마다 스크롤 타임라인 이름(--stack-N)을 붙여, 뒤로 가는 폴더가 CSS만으로 작아지고 어두워지게 한다.
  * @returns {void}
  */
 function renderProjects() {
   const head = `<span class="anchor" id="projects-top"></span><div class="wrap folders-head">${sectionHead(data.sections.projects, 'projects-title')}</div>`;
+  const n = data.projects.length;
+  $('#projects').style.setProperty('timeline-scope', data.projects.map((_, i) => `--stack-${i}`).join(', '));
   $('#projects').innerHTML = head + data.projects
-    .map(
-      (pr, i) => `<span class="anchor" id="${esc(pr.id)}"></span>
-    <article class="folder" style="--i:${i}" aria-labelledby="${esc(pr.id)}-title">
+    .map((pr, i) => {
+      const media = projectMedia(pr);
+      const layout = pr.featured && media ? 'is-featured' : media ? 'is-media' : 'is-plain';
+      // 이 폴더를 덮는 다음 폴더 두 장의 앵커 타임라인. 없으면 효과 없음
+      const t1 = i + 1 < n ? `--stack-${i + 1}` : 'none';
+      const t2 = i + 2 < n ? `--stack-${i + 2}` : 'none';
+      let inner;
+      if (layout === 'is-featured') {
+        inner = `<div class="folder-main">${media}${noteCard(pr.facts, 'is-compact')}</div>${projectText(pr, i)}`;
+      } else if (layout === 'is-media') {
+        inner = `${media}<div class="folder-side">${projectText(pr, i)}${noteCard(pr.facts, 'is-compact')}</div>`;
+      } else {
+        inner = `${projectText(pr, i)}<div class="folder-side">${noteCard(pr.facts)}</div>`;
+      }
+      return `<span class="anchor" id="${esc(pr.id)}" style="view-timeline-name: --stack-${i}"></span>
+    <article class="folder ${layout}" style="--i:${i}; --t1:${t1}; --t2:${t2}" aria-labelledby="${esc(pr.id)}-title">
       <div class="folder-tab"><span>${esc(pr.tab)}</span></div>
       <div class="folder-sheet">
-        <div class="folder-inner">
-          <div class="folder-text">
-            <p class="eyebrow">Project Nº${i + 1}</p>
-            <h2 id="${esc(pr.id)}-title">${esc(pr.title)}</h2>
-            <p class="folder-sum">${esc(pr.summary)}</p>
-            <div class="pills">${pr.actions.map(actionLink).join('')}</div>
-          </div>
-          <div class="folder-side">
-            <div class="note">
-              <div class="note-head" aria-hidden="true"></div>
-              <ul class="note-body">
-                ${pr.facts.map((f) => `<li><strong>${esc(f.title)}</strong><span>${esc(f.desc)}</span></li>`).join('')}
-              </ul>
-            </div>
-            ${pr.media.type === 'seat-demo' || pr.media.src ? `<figure class="media">
-              ${pr.media.type === 'seat-demo'
-                ? `<div class="window demo-win"><div class="win-bar"><i></i><i></i><i></i><span>seat-monitor.app</span></div><canvas id="seatCanvas" aria-label="좌석 6개의 이용 상태를 보여주는 시뮬레이션"></canvas></div>`
-                : imageOrAttach(pr.media, 'media-img')}
-              <figcaption>${esc(pr.media.caption)}</figcaption>
-            </figure>` : ''}
-          </div>
-        </div>
+        <div class="folder-inner">${inner}</div>
       </div>
-    </article>`,
-    )
+    </article>`;
+    })
     .join('');
 }
 

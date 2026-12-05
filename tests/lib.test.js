@@ -33,7 +33,13 @@ import {
   filledMedia,
   boundsOf,
   rayHitsBox,
+  parseRank,
+  timeOfDayAt,
+  resolveTimeOfDay,
+  relativeLuminance,
+  contrastRatio,
 } from '../assets/js/lib.js';
+import { readFileSync } from 'node:fs';
 import data from '../assets/js/data.js';
 
 /**
@@ -367,4 +373,111 @@ test('rayHitsBox: 광선이 상자에 맞으면 처음 닿는 거리, 아니면 
   assert.ok(t !== null && t > 0 && t < 1);
   assert.equal(rayHitsBox({ x: 4, y: 6, z: 8 }, { x: -4, y: 1, z: -8 }, box), null, '위로 빗나감');
   assert.equal(rayHitsBox({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, null), null, '상자가 없으면 null');
+});
+
+/* ------------------------------------------------------------ 수상 카드·대표작 */
+
+test('parseRank는 결과 문구에서 상 이름과 순위 숫자를 뽑는다', () => {
+  assert.deepEqual(parseRank('최우수상 (2위)'), { name: '최우수상', rank: '2', unit: '위' });
+  assert.deepEqual(parseRank('대상 (1위)'), { name: '대상', rank: '1', unit: '위' });
+  assert.deepEqual(parseRank(' 장려상(10위) '), { name: '장려상', rank: '10', unit: '위' });
+  assert.deepEqual(parseRank('우수상 (3등)'), { name: '우수상', rank: '3', unit: '등' });
+});
+
+test('parseRank는 순위가 없거나 비어 있으면 null', () => {
+  assert.equal(parseRank('본선 진출'), null);
+  assert.equal(parseRank(''), null);
+  assert.equal(parseRank(null), null);
+  assert.equal(parseRank(undefined), null);
+});
+
+test('data.js 수상 결과는 모두 순위 숫자로 바뀐다', () => {
+  for (const a of data.awards.filter((x) => !x.placeholder && x.result)) {
+    assert.ok(parseRank(a.result), `${a.title}: ${a.result}`);
+  }
+});
+
+test('대표작 수치(stats)는 그 프로젝트 메모(facts)에 이미 있는 값만 쓴다', () => {
+  const featured = data.projects.filter((p) => p.featured);
+  assert.ok(featured.length >= 1);
+  for (const p of featured) {
+    const text = p.facts.map((f) => `${f.title} ${f.desc}`).join(' ');
+    for (const st of p.stats ?? []) assert.ok(text.includes(st.value), `${p.tab}: ${st.value}`);
+    assert.ok((p.stats ?? []).length <= 3);
+  }
+});
+
+/* ------------------------------------------------------------ 시간대 */
+
+test('timeOfDayAt: 낮 6~17시, 저녁 17~19시, 밤 19~6시', () => {
+  const want = {
+    0: 'night', 5: 'night', 6: 'day', 12: 'day', 16: 'day', 17: 'evening', 18: 'evening', 19: 'night', 23: 'night',
+  };
+  for (const [h, phase] of Object.entries(want)) assert.equal(timeOfDayAt(Number(h)), phase, `${h}시`);
+});
+
+test('timeOfDayAt은 범위 밖 시도 24로 돌려서 본다', () => {
+  assert.equal(timeOfDayAt(24 + 7), 'day');
+  assert.equal(timeOfDayAt(-1), 'night');
+});
+
+test('timeOfDayAt은 getZonedParts의 서울 시각과 맞물린다', () => {
+  // 2026-12-05 08:30 UTC = 서울 17:30 → 저녁
+  assert.equal(timeOfDayAt(getZonedParts(new Date(Date.UTC(2026, 11, 5, 8, 30)), 'Asia/Seoul').hour), 'evening');
+  // 2026-12-05 12:00 UTC = 서울 21:00 → 밤
+  assert.equal(timeOfDayAt(getZonedParts(new Date(Date.UTC(2026, 11, 5, 12, 0)), 'Asia/Seoul').hour), 'night');
+});
+
+test('resolveTimeOfDay: 고른 값이 있으면 그대로, auto나 엉뚱한 값이면 시각으로', () => {
+  assert.equal(resolveTimeOfDay('night', 12), 'night');
+  assert.equal(resolveTimeOfDay('day', 22), 'day');
+  assert.equal(resolveTimeOfDay('evening', 3), 'evening');
+  assert.equal(resolveTimeOfDay('auto', 12), 'day');
+  assert.equal(resolveTimeOfDay('auto', 18), 'evening');
+  assert.equal(resolveTimeOfDay(null, 22), 'night');
+  assert.equal(resolveTimeOfDay('noon', 22), 'night');
+});
+
+/* ------------------------------------------------------------ 색 대비 */
+
+test('relativeLuminance와 contrastRatio는 WCAG 값과 맞는다', () => {
+  assert.equal(relativeLuminance('#000'), 0);
+  assert.equal(relativeLuminance('#ffffff'), 1);
+  assert.ok(Math.abs(contrastRatio('#000000', '#ffffff') - 21) < 1e-9);
+  assert.ok(Math.abs(contrastRatio('#777777', '#ffffff') - 4.48) < 0.01);
+  assert.equal(contrastRatio('#123456', '#123456'), 1);
+  assert.throws(() => relativeLuminance('red'));
+});
+
+/**
+ * style.css에서 선택자 블록 하나의 CSS 변수 값을 읽는다.
+ * @param {string} css 스타일시트 전체
+ * @param {string} selector 블록 선택자 (정확히 같은 글자)
+ * @returns {Record<string, string>} 변수 이름 → 값
+ */
+function cssVars(css, selector) {
+  const start = css.indexOf(`${selector} {`);
+  assert.ok(start >= 0, `${selector} 블록이 없음`);
+  const body = css.slice(start, css.indexOf('}', start));
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[m[1]] = m[2].trim();
+  return out;
+}
+
+test('밤 모드 글자색은 배경 위에서 WCAG AA(4.5:1)를 넘는다', () => {
+  const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
+  const v = cssVars(css, ':root[data-time="night"]');
+  for (const bg of ['--paper', '--desk', '--tile', '--fold-a', '--fold-b', '--note-bg']) {
+    for (const fg of ['--ink', '--ink-2', '--ink-3']) {
+      const r = contrastRatio(v[fg], v[bg]);
+      assert.ok(r >= 4.5, `${fg} ${v[fg]} on ${bg} ${v[bg]} = ${r.toFixed(2)}`);
+    }
+  }
+});
+
+test('낮 모드 본문 글자색도 AA를 넘는다', () => {
+  const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
+  const v = cssVars(css, ':root');
+  for (const fg of ['--ink', '--ink-2']) assert.ok(contrastRatio(v[fg], v['--paper']) >= 4.5, fg);
 });

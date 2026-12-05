@@ -528,3 +528,75 @@ export function rayHitsBox(origin, dir, box) {
   }
   return tMin;
 }
+
+/* ------------------------------------------------------------ 수상 카드 */
+
+/**
+ * 수상 결과 문구에서 상 이름과 순위 숫자를 뽑는다. 수상 카드에서 순위를 큰 숫자로 보여 줄 때 쓴다.
+ * 예: '최우수상 (2위)' → { name: '최우수상', rank: '2', unit: '위' }
+ * @param {string|null|undefined} result data.js awards의 result 문구
+ * @returns {{name:string, rank:string, unit:string}|null} 순위를 찾지 못하면 null
+ */
+export function parseRank(result) {
+  const text = String(result ?? '').trim();
+  const m = text.match(/^(.*?)\s*\(\s*(\d+)\s*(위|등)\s*\)\s*$/);
+  if (!m) return null;
+  return { name: m[1].trim(), rank: m[2], unit: m[3] };
+}
+
+/* ------------------------------------------------------------ 시간대 (밤 모드) */
+
+/** 시간대 이름. 낮 6~17시, 저녁 17~19시, 밤 19~6시 (서울 시간) */
+export const TIME_PHASES = Object.freeze(['day', 'evening', 'night']);
+
+/**
+ * 시(0~23)로 시간대를 정한다. 낮 6시 이상 17시 미만, 저녁 17시 이상 19시 미만, 나머지는 밤.
+ * @param {number} hour 0~23 (getZonedParts의 hour)
+ * @returns {'day'|'evening'|'night'} 시간대
+ */
+export function timeOfDayAt(hour) {
+  const h = ((Math.floor(Number(hour)) % 24) + 24) % 24;
+  if (h >= 6 && h < 17) return 'day';
+  if (h >= 17 && h < 19) return 'evening';
+  return 'night';
+}
+
+/**
+ * 사용자가 고른 값(또는 URL 강제값)과 지금 시각으로 실제 적용할 시간대를 정한다.
+ * 'auto'이거나 알 수 없는 값이면 시각으로 정한다.
+ * @param {string|null|undefined} choice 'auto' | 'day' | 'evening' | 'night'
+ * @param {number} hour 서울 기준 시 (0~23)
+ * @returns {'day'|'evening'|'night'} 적용할 시간대
+ */
+export function resolveTimeOfDay(choice, hour) {
+  return TIME_PHASES.includes(/** @type {any} */ (choice)) ? /** @type {any} */ (choice) : timeOfDayAt(hour);
+}
+
+/* ------------------------------------------------------------ 색 대비 */
+
+/**
+ * '#rgb' 또는 '#rrggbb' 색의 상대 휘도(WCAG 2.x)를 구한다.
+ * @param {string} hex 색
+ * @returns {number} 0(검정)~1(흰색)
+ */
+export function relativeLuminance(hex) {
+  let h = String(hex).trim().replace('#', '');
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) throw new Error(`색 형식이 아님: ${hex}`);
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * 두 색의 대비율(WCAG)을 구한다. 본문 글자는 4.5 이상, 큰 글자는 3 이상이면 AA.
+ * @param {string} a 색 1
+ * @param {string} b 색 2
+ * @returns {number} 1~21
+ */
+export function contrastRatio(a, b) {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}

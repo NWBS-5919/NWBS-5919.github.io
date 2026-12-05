@@ -8,6 +8,9 @@
  *    hint에 적힌 경로에 파일을 넣고 src를 같은 경로로 바꾸면 된다.
  *  - placeholder: true인 항목은 점선 상자로 표시된다. 내용을 채운 뒤 지우면 된다.
  *  - 기간·결과처럼 모르는 값은 null로 두면 "입력 필요"로 표시된다.
+ *  - 프로젝트에 featured: true를 주면 대표작 배치(사진 크게 + 핵심 수치 stats)로 보인다.
+ *    stats의 값은 그 프로젝트 facts에 이미 있는 수치만 쓴다.
+ *  - 수상 result는 '상 이름 (N위)' 형식이면 카드에 순위 숫자가 크게 나온다.
  * @module data
  */
 
@@ -98,6 +101,13 @@ export default {
         { label: '라이브 데모', href: 'https://lastsight-ai.onrender.com' },
       ],
       media: { type: 'image', src: 'assets/images/saiv-dashboard.webp', hint: 'assets/images/saiv-dashboard.webp', caption: '관제 대시보드 화면' },
+      // 대표작: 사진을 크게, 오른쪽 좁은 칸에 핵심 수치 3개. 수치는 위 facts에 있는 값만 쓴다.
+      featured: true,
+      stats: [
+        { value: '2위', label: '최우수상' },
+        { value: '0.837', label: 'mAP@50' },
+        { value: '29,005장', label: '학습 데이터' },
+      ],
     },
     {
       id: 'p-6',
@@ -119,6 +129,12 @@ export default {
         caption: '심한 오타(20%)가 모델별 정답률에 주는 영향',
         fit: 'contain',
       },
+      featured: true,
+      stats: [
+        { value: '−8~−19%p', label: '심한 오타의 정답률 손해' },
+        { value: '+60~90%', label: '질문 재작성 비용' },
+        { value: '0~0.4%', label: '평소 질문의 오타율' },
+      ],
     },
     {
       id: 'p-5',
@@ -197,6 +213,8 @@ export default {
       desc: 'SAIV, 산업 현장 안전 탐지 시스템 · 개인 참가',
       icon: 'trophy',
       tone: 'yellow',
+      // 결과물 사진. 없으면 tone 색 면이 나온다.
+      image: { src: 'assets/images/saiv-dashboard.webp', caption: 'SAIV 관제 대시보드 화면' },
     },
     {
       title: '창원 빅데이터 공모전',
