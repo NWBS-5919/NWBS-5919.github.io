@@ -385,7 +385,23 @@ export function wheelTarget(stops, y, view, dir, maxY) {
   }
   if (y - s[i] >= slack) return null;
   if (i === 0) return null;
+  // 이전 창이 화면보다 조금만(1/4 미만) 길면 끝이 아니라 처음으로 간다 (첫 화면 + 제목 줄이 잘려 보이지 않게)
+  if (s[i] - s[i - 1] - view < slack) return s[i - 1];
   return end(i - 1);
+}
+
+/**
+ * 휠로 넘기는 한 창(여러 섹션 묶음)이 화면보다 짧으면, 마지막 섹션에 줄 최소 높이를 구한다.
+ * 이렇게 채워야 짧은 창 아래로 다음 창의 제목이 삐져나와 보이지 않는다.
+ * @param {number[]} heights 묶음 안 섹션들의 원래 높이(px), 차례대로
+ * @param {number} view 메뉴 막대를 뺀 화면 높이(px)
+ * @returns {number} 마지막 섹션의 최소 높이(px). 이미 화면보다 길면 0
+ */
+export function fillLastHeight(heights, view) {
+  if (!heights.length) return 0;
+  const total = heights.reduce((a, b) => a + b, 0);
+  if (total >= view) return 0;
+  return Math.ceil(view - (total - heights[heights.length - 1]));
 }
 
 /**

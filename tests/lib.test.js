@@ -25,6 +25,7 @@ import {
   seatedExtents,
   backDepth,
   wheelTarget,
+  fillLastHeight,
   isNotchWheel,
   formatStatusTime,
   pageIndex,
@@ -291,6 +292,13 @@ test('wheelTarget: 화면보다 긴 창은 끝까지 평소대로 스크롤한 �
   assert.equal(wheelTarget(stops, 1000, view, -1, maxY), null, '긴 창 중간에서는 평소대로');
 });
 
+test('wheelTarget: 화면보다 조금만 긴 이전 창으로 올라가면 그 창의 처음으로', () => {
+  const stops = [0, 900, 1700]; // 첫 창(첫 화면 + 제목 줄) 900 = 화면 800 + 100
+  const view = 800, maxY = 2600;
+  assert.equal(wheelTarget(stops, 900, view, -1, maxY), 0, '제목 줄만 보이게 멈추지 않고 맨 위로');
+  assert.equal(wheelTarget(stops, 0, view, 1, maxY), 900, '내려갈 때는 그대로 다음 창');
+});
+
 test('wheelTarget: 최대 스크롤보다 먼 창은 끝으로 모으고, 겹치는 위치는 하나로', () => {
   assert.equal(wheelTarget([0, 800, 5000, 6000], 800, 800, 1, 1500), 1500);
   assert.equal(wheelTarget([0, 800, 5000, 6000], 1500, 800, 1, 1500), null);
@@ -480,4 +488,11 @@ test('낮 모드 본문 글자색도 AA를 넘는다', () => {
   const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
   const v = cssVars(css, ':root');
   for (const fg of ['--ink', '--ink-2']) assert.ok(contrastRatio(v[fg], v['--paper']) >= 4.5, fg);
+});
+
+test('fillLastHeight: 화면보다 짧은 창은 마지막 섹션을 늘려 화면을 채운다', () => {
+  assert.equal(fillLastHeight([741], 850), 850, '섹션 하나면 화면 높이만큼');
+  assert.equal(fillLastHeight([365, 357], 850), 485, '묶음이면 앞 섹션을 뺀 나머지');
+  assert.equal(fillLastHeight([900], 850), 0, '이미 길면 그대로');
+  assert.equal(fillLastHeight([], 850), 0);
 });

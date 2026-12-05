@@ -18,6 +18,7 @@ import {
   createInitialSeats,
   dockScale,
   wheelTarget,
+  fillLastHeight,
   isNotchWheel,
   formatStatusTime,
   pageIndex,
@@ -958,9 +959,30 @@ const MENUBAR_H = 30;
 function wheelStops() {
   const els = [
     ...document.querySelectorAll('.folders > .anchor:not(#projects-top)'),
-    ...['awards', 'leadership', 'education', 'playground', 'about', 'contact'].map((id) => document.getElementById(id)),
+    ...WHEEL_WINDOWS.map((ids) => ids.map((id) => document.getElementById(id)).find((el) => el && !el.hidden)),
   ].filter((el) => el && !el.hidden);
   return [0, ...els.map((el) => el.getBoundingClientRect().top + scrollY - MENUBAR_H)];
+}
+
+/** 휠 한 번에 한 화면씩 보이는 창들. 짧은 섹션은 묶어서 한 화면에 같이 보인다 */
+const WHEEL_WINDOWS = [['awards'], ['leadership', 'education'], ['playground'], ['about', 'contact']];
+
+/**
+ * 화면보다 짧은 창은 마지막 섹션을 늘려 한 화면을 채운다 (아래로 다음 창이 삐져나오지 않게).
+ * 휠 넘기기를 쓰는 큰 화면에서만 적용하고, 폰·좁은 화면에서는 원래 높이로 되돌린다.
+ * @returns {void}
+ */
+function fitWheelWindows() {
+  const on = !phoneMQ.matches && matchMedia('(min-width: 961px)').matches;
+  for (const ids of WHEEL_WINDOWS) {
+    const els = ids.map((id) => document.getElementById(id)).filter((el) => el && !el.hidden);
+    if (!els.length) continue;
+    const last = els[els.length - 1];
+    last.style.minHeight = '';
+    if (!on || last.id === 'contact') continue; // 맨 끝 창은 페이지 끝이라 채울 필요가 없다
+    const need = fillLastHeight(els.map((el) => el.getBoundingClientRect().height), innerHeight - MENUBAR_H);
+    if (need) last.style.minHeight = `${need}px`;
+  }
 }
 
 /**
@@ -1632,6 +1654,9 @@ function init() {
     setupFolderStack();
     setupInPageLinks();
     setupWheelPaging();
+    fitWheelWindows();
+    addEventListener('resize', fitWheelWindows);
+    addEventListener('load', fitWheelWindows);
     setupReveal();
     setupPhone();
     log.debug('렌더링 완료');
