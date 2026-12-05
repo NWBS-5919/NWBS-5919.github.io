@@ -399,3 +399,62 @@ export function isNotchWheel(e, gap) {
   if (e.deltaMode !== 0) return true; // 줄·페이지 단위는 마우스 휠
   return Math.abs(e.deltaY) >= 50 && gap >= 50;
 }
+
+/* ------------------------------------------------------------ 폰 홈 화면 */
+
+/**
+ * 폰 상태 막대에 표시할 시각 문자열을 만든다. 아이폰처럼 12시간제이고 오전·오후는 붙이지 않는다.
+ * @param {{hour:number, minute:number}} parts getZonedParts 결과
+ * @returns {string} 예: "2:57"
+ */
+export function formatStatusTime(parts) {
+  const h12 = parts.hour % 12 || 12;
+  return `${h12}:${String(parts.minute).padStart(2, '0')}`;
+}
+
+/**
+ * 가로로 넘기는 페이지 묶음의 스크롤 위치로 지금 페이지 번호를 구한다.
+ * 반 페이지 넘게 넘어가면 다음 페이지로 친다.
+ * @param {number} scrollLeft 가로 스크롤 위치(px)
+ * @param {number} width 페이지 한 장의 폭(px)
+ * @param {number} count 페이지 수
+ * @returns {number} 0 ~ count-1
+ */
+export function pageIndex(scrollLeft, width, count) {
+  if (!(width > 0) || count < 1) return 0;
+  const i = Math.round(scrollLeft / width);
+  return Math.min(count - 1, Math.max(0, i));
+}
+
+/**
+ * FLIP 계산: 도착 사각형(to)을 시작 사각형(from) 자리·크기로 옮기는 transform 값을 구한다.
+ * transform-origin은 왼쪽 위(0 0) 기준이다.
+ * @param {{left:number, top:number, width:number, height:number}} from 시작 사각형 (아이콘·카드)
+ * @param {{left:number, top:number, width:number, height:number}} to 도착 사각형 (보통 화면 전체)
+ * @returns {{x:number, y:number, sx:number, sy:number}} translate(x, y) scale(sx, sy)
+ */
+export function flipTransform(from, to) {
+  return {
+    x: from.left - to.left,
+    y: from.top - to.top,
+    sx: to.width ? from.width / to.width : 1,
+    sy: to.height ? from.height / to.height : 1,
+  };
+}
+
+/**
+ * 비율을 지키며 퍼지는 FLIP 시작 상태를 구한다. 도착 화면을 시작 사각형의 폭에 맞춰 같은 비율로 줄이고,
+ * 줄인 화면의 위쪽만 시작 사각형 높이만큼 보이도록 아래를 잘라 낸다(clip-path inset).
+ * 그래서 글자가 찌그러지지 않고, 아이콘·카드 자리에 화면 윗부분이 담긴 채로 커진다.
+ * @param {{left:number, top:number, width:number, height:number}} from 시작 사각형
+ * @param {{left:number, top:number, width:number, height:number}} to 도착 사각형
+ * @param {number} radius 시작 사각형의 둥글기(px, 화면 기준)
+ * @returns {{x:number, y:number, scale:number, clipBottom:number, radius:number}}
+ *   translate(x, y) scale(scale) 과 inset(0 0 clipBottom 0 round radius). clipBottom·radius는 줄이기 전 좌표
+ */
+export function flipFrame(from, to, radius) {
+  const { x, y, sx } = flipTransform(from, to);
+  const scale = sx > 0 ? sx : 1;
+  const visibleH = Math.min(to.height, from.height / scale);
+  return { x, y, scale, clipBottom: Math.max(0, to.height - visibleH), radius: radius / scale };
+}

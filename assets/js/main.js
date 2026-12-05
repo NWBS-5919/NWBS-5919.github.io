@@ -19,11 +19,16 @@ import {
   dockScale,
   wheelTarget,
   isNotchWheel,
+  formatStatusTime,
+  pageIndex,
+  flipFrame,
 } from './lib.js';
 
 const log = createLogger('main');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = (sel, root = document) => root.querySelector(sel);
+/** 폰 화면(아이폰 홈 화면처럼 보이는 배치)을 쓰는 폭. CSS의 @media (max-width: 600px)와 같아야 한다. */
+const phoneMQ = matchMedia('(max-width: 600px)');
 
 /* ------------------------------------------------------------------ 아이콘 */
 
@@ -181,9 +186,10 @@ function calendarWidget(p) {
 
 /**
  * 아날로그 시계 위젯 마크업을 만든다. 바늘은 tickClock이 돌린다.
+ * @param {string} [prefix=''] 바늘 id 앞에 붙일 글자 (폰 화면의 두 번째 시계는 'm-')
  * @returns {string} 마크업
  */
-function clockWidget() {
+function clockWidget(prefix = '') {
   const ticks = Array.from({ length: 12 }, (_, i) => {
     const a = (i * 30 * Math.PI) / 180;
     const r1 = i % 3 === 0 ? 34 : 37;
@@ -194,9 +200,9 @@ function clockWidget() {
       <circle cx="50" cy="50" r="46" class="face"/>
       <g class="ticks">${ticks}</g>
       <text x="50" y="72" text-anchor="middle" class="city">SEOUL</text>
-      <line id="hHand" x1="50" y1="50" x2="50" y2="27" class="hand-h"/>
-      <line id="mHand" x1="50" y1="50" x2="50" y2="15" class="hand-m"/>
-      <line id="sHand" x1="50" y1="56" x2="50" y2="13" class="hand-s"/>
+      <line id="${prefix}hHand" x1="50" y1="50" x2="50" y2="27" class="hand-h"/>
+      <line id="${prefix}mHand" x1="50" y1="50" x2="50" y2="15" class="hand-m"/>
+      <line id="${prefix}sHand" x1="50" y1="56" x2="50" y2="13" class="hand-s"/>
       <circle cx="50" cy="50" r="2.2" class="pin"/>
     </svg>
   </div>`;
@@ -270,6 +276,8 @@ function startRoom() {
     stage.classList.add('is-fallback');
     stage.innerHTML = `<img src="${esc(data.room.fallback)}" alt="">`;
     status.parentElement.hidden = true;
+    const mPill = $('#mRoomStatus')?.parentElement;
+    if (mPill) mPill.hidden = true;
   };
   import('./room.js')
     .then(({ mountRoom }) =>
@@ -282,8 +290,12 @@ function startRoom() {
           const right = innerWidth - ($('.desk-icons')?.getBoundingClientRect().left ?? innerWidth);
           return { left, right };
         },
+        // 폰에서는 방이 화면 전체 배경화면이라, 캐릭터가 위젯과 아이콘 사이에 오도록 장면을 아래로 민다
+        viewShiftY: () => (phoneMQ.matches ? PHONE_VIEW_SHIFT : 0),
         onStatus: (text) => {
           status.textContent = text;
+          const m = $('#mRoomStatus');
+          if (m) m.textContent = text;
         },
       }),
     )
@@ -298,10 +310,14 @@ function tickClock() {
   const p = getZonedParts(new Date());
   const a = clockAngles(p);
   const set = (id, deg) => $(id)?.setAttribute('transform', `rotate(${deg} 50 50)`);
-  set('#hHand', a.hour);
-  set('#mHand', a.minute);
-  set('#sHand', a.second);
+  for (const pre of ['', 'm-']) {
+    set(`#${pre}hHand`, a.hour);
+    set(`#${pre}mHand`, a.minute);
+    set(`#${pre}sHand`, a.second);
+  }
   $('#mbTime').textContent = formatMenuDate(p);
+  const mTime = $('#mTime');
+  if (mTime) mTime.textContent = formatStatusTime(p);
 }
 
 /* ------------------------------------------------- 수상·활동·학력 */
@@ -630,21 +646,28 @@ const STATUS_STYLE = {
   lost: { label: '분실물', color: '#b9bcc4' },
 };
 
+/** 좌석 데모를 그릴 캔버스들. 프로젝트 폴더의 캔버스와, 폰 상세 화면이 열려 있으면 그 캔버스도 들어간다. */
+const seatCanvases = new Set();
+/** 좌석 데모를 지금 상태로 다시 그린다. startSeatDemo가 채운다. */
+let redrawSeats = () => {};
+
 /**
  * 좌석 시뮬레이션을 시작한다. 1초마다 데모 시간 2분이 흐른다.
  * @returns {void}
  */
 function startSeatDemo() {
   let seats = createInitialSeats();
-  const canvas = $('#seatCanvas');
-  const ctx = canvas?.getContext('2d');
+  const first = $('#seatCanvas');
+  if (first) seatCanvases.add(first);
 
   /**
-   * 프로젝트 폴더 안 캔버스에 위에서 내려다본 좌석 배치를 그린다.
+   * 캔버스 하나에 위에서 내려다본 좌석 배치를 그린다.
+   * @param {HTMLCanvasElement} canvas 그릴 캔버스
    * @returns {void}
    */
-  const drawCanvas = () => {
-    if (!ctx) return;
+  const drawCanvas = (canvas) => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !canvas.clientWidth) return;
     const dpr = devicePixelRatio || 1;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
@@ -713,10 +736,11 @@ function startSeatDemo() {
     });
   };
 
-  const draw = drawCanvas;
-  if (!ctx) return;
+  const draw = () => seatCanvases.forEach(drawCanvas);
+  if (!first?.getContext('2d')) return;
+  redrawSeats = draw;
   draw();
-  addEventListener('resize', drawCanvas);
+  addEventListener('resize', draw);
   setInterval(() => {
     seats = seats.map((s) => stepSeat(s, 2, Math.random()));
     draw();
@@ -865,6 +889,7 @@ function setupWheelPaging() {
   addEventListener(
     'wheel',
     (e) => {
+      if (phoneMQ.matches) return; // 폰 화면은 손가락으로 넘기므로 휠 넘기기를 쓰지 않는다
       if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const now = performance.now();
       const gap = now - lastEvent;
@@ -907,6 +932,550 @@ function setupWheelPaging() {
   );
 }
 
+/* ------------------------------------------------------- 폰 홈 화면 */
+
+/** 폰에서 3D 장면을 아래로 미는 정도(화면 높이 비율). 캐릭터가 화면 세로 30~65% 사이에 오게 맞춘 값 */
+const PHONE_VIEW_SHIFT = 0;
+/** 퍼지는 동작의 속도 곡선 (빠르게 시작해서 부드럽게 멈춤) */
+const FLIP_EASE = 'cubic-bezier(0.2, 0.9, 0.1, 1)';
+const FLIP_OPEN_MS = 420;
+const FLIP_CLOSE_MS = 360;
+/** 프로젝트 카드 왼쪽 색 띠 (차례대로) */
+const PROJECT_TONES = ['#5aa9ee', '#f2b33a', '#9a74f0', '#3fbf74', '#ef5d5d', '#35b3c4'];
+/** 첫 화면 앱 아이콘 = 넘기는 페이지 [1]~[4] */
+const PHONE_APPS = [
+  { key: 'projects', label: 'Projects', a: '#5aa9ee', b: '#2f7fd8' },
+  { key: 'awards', label: 'Awards', a: '#ffd25e', b: '#f2a51a' },
+  { key: 'leadership', label: 'Activities', a: '#b08cff', b: '#7a52e6' },
+  { key: 'education', label: 'Education', a: '#5fd08a', b: '#2ea35f' },
+];
+
+/** 폰 화면의 상태 */
+const phone = {
+  /** @type {HTMLElement|null} */ root: null,
+  /** @type {HTMLElement|null} */ pager: null,
+  /** @type {HTMLElement|null} */ detail: null,
+  /** 열린 프로젝트 상세의 번호, 닫혀 있으면 null @type {number|null} */
+  open: null,
+  /** 지금 페이지 번호 */
+  page: 0,
+  /** 퍼지는 동작이 진행 중이면 true */
+  busy: false,
+  /** 폰 화면으로 옮겨 온 기존 요소와 원래 자리 표시 @type {{node: Element, marker: Comment}[]} */
+  moved: [],
+};
+
+/**
+ * 앱 아이콘 안의 흰 폴더 그림을 만든다.
+ * @returns {string} SVG 마크업
+ */
+function whiteFolder() {
+  return `<svg viewBox="0 0 32 26" aria-hidden="true"><path d="M2 5a3 3 0 0 1 3-3h7l3 3h12a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5Z" fill="#fff"/><path d="M2 9h28" stroke="rgba(0,0,0,.12)" stroke-width="1.4"/></svg>`;
+}
+
+/**
+ * 오른쪽(›) 또는 왼쪽(‹) 꺾쇠 그림. 글꼴마다 모양이 달라 SVG로 그린다.
+ * @param {'right'|'left'} [dir='right'] 방향
+ * @returns {string} SVG 마크업
+ */
+function chevron(dir = 'right') {
+  const d = dir === 'left' ? 'M8 2 2 9l6 7' : 'M2 2l6 7-6 7';
+  return `<svg class="m-chev-svg" viewBox="0 0 10 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+/**
+ * 프로젝트 카드의 회색 한 줄. data.js에 stack이 있으면 그것을, 없으면 노트 카드 제목들을 이어 쓴다.
+ * @param {{stack?: string[], facts: {title:string}[]}} pr 프로젝트
+ * @returns {string} 한 줄 문구
+ */
+function projectSubline(pr) {
+  if (Array.isArray(pr.stack) && pr.stack.length) return pr.stack.join(' · ');
+  return pr.facts.map((f) => f.title).join(' · ');
+}
+
+/**
+ * 넘기는 페이지 [1]~[4] 중 하나의 마크업을 만든다.
+ * @param {number} n 페이지 번호 (1~4)
+ * @param {string} title 큰 제목
+ * @param {string} sub 부제
+ * @param {string} body 내용 마크업
+ * @returns {string} 마크업
+ */
+function phonePage(n, title, sub, body) {
+  return `<section class="m-page m-app" data-page="${n}" aria-labelledby="m-title-${n}">
+    <div class="m-scroll">
+      <header class="m-head"><h2 id="m-title-${n}">${esc(title)}</h2><p>${esc(sub)}</p></header>
+      ${body}
+    </div>
+  </section>`;
+}
+
+/**
+ * 폰 전용 화면(상태 막대, 넘기는 5페이지, 독, 프로젝트 상세)을 그린다. CSS로 600px 이하에서만 보인다.
+ * @returns {void}
+ */
+function renderPhone() {
+  const { profile, sections } = data;
+  const n = data.projects.length;
+
+  const home = `<section class="m-page m-home" data-page="0" aria-label="홈">
+    <div class="m-widgets">
+      <figure class="m-widget">${clockWidget('m-')}<figcaption>시계</figcaption></figure>
+      <figure class="m-widget"><div class="widget w-photo">${imageOrAttach(profile.photo, 'photo')}</div><figcaption>사진</figcaption></figure>
+    </div>
+    <div class="m-home-bottom">
+      <p class="m-pill" aria-hidden="true"><span class="live">지금</span><span id="mRoomStatus">${esc(data.room.status.desk)}</span></p>
+      <ul class="m-icons" aria-label="앱">
+        ${PHONE_APPS.map(
+          (a, i) => `<li><button type="button" class="m-icon" data-go="${i + 1}" style="--a:${a.a};--b:${a.b}">
+            <span class="m-icon-tile">${whiteFolder()}</span><span class="m-icon-label">${esc(a.label)}</span></button></li>`,
+        ).join('')}
+      </ul>
+    </div>
+  </section>`;
+
+  const projects = phonePage(1, 'Projects', `${sections.projects.sub} · ${n}개`, `<ul class="m-list">
+    ${data.projects
+      .map(
+        (pr, i) => `<li><button type="button" class="m-card m-proj" data-proj="${i}" style="--tone:${PROJECT_TONES[i % PROJECT_TONES.length]}">
+          <span class="m-proj-no">Nº${i + 1} · ${esc(pr.tab)}</span>
+          <strong>${esc(pr.title)}</strong>
+          <span class="m-proj-sub">${esc(projectSubline(pr))}</span>
+          <span class="m-chev" aria-hidden="true">${chevron()}</span>
+        </button></li>`,
+      )
+      .join('')}
+  </ul>`);
+
+  const awards = phonePage(2, 'Awards', sections.awards.sub, `<ul class="m-list">
+    ${data.awards
+      .map(
+        (a) => `<li class="m-card m-award ${a.placeholder ? 'is-placeholder' : ''}">
+          <span class="app-icon tone-${esc(a.tone)}">${glyph(a.icon)}</span>
+          <div class="m-award-head">${a.result ? `<span class="m-badge">${esc(a.result)}</span>` : ''}<h3>${esc(a.title)}</h3></div>
+          <p class="m-desc">${a.placeholder ? esc(a.desc) : orMissing(a.desc, '내용')}</p>
+          ${a.placeholder ? '' : `<p class="m-date">${orMissing(a.date, '날짜')}</p>`}
+        </li>`,
+      )
+      .join('')}
+  </ul>`);
+
+  const activities = phonePage(3, 'Activities', sections.leadership.sub, `<ul class="m-list">
+    ${data.leadership
+      .map(
+        (l) => `<li class="m-card m-row ${l.placeholder ? 'is-placeholder' : ''}">
+          <span class="app-icon tone-${esc(l.tone)}">${glyph(l.icon)}</span>
+          <div><strong>${esc(l.title)}</strong>${l.role ? `<em>${esc(l.role)}</em>` : ''}</div>
+          <p class="m-desc">${esc(l.desc)}</p>
+          ${l.placeholder ? '' : `<p class="m-date">${orMissing(l.period, '기간')}</p>`}
+        </li>`,
+      )
+      .join('')}
+  </ul>`);
+
+  const education = phonePage(4, 'Education', sections.education.sub, `<ul class="m-list">
+    ${data.education
+      .map((e) =>
+        e.placeholder
+          ? `<li class="m-card m-ghost"><strong>+ ${esc(e.school)}</strong><span>${esc(e.desc)}</span></li>`
+          : `<li class="m-card m-row">
+          <span class="app-icon tone-green">${glyph('cap')}</span>
+          <div><strong>${esc(e.school)}</strong><em>${orMissing(e.major, '전공')}</em></div>
+          ${e.desc ? `<p class="m-desc">${esc(e.desc)}</p>` : ''}
+          <p class="m-date">${esc(e.period)}${e.status ? ` · ${esc(e.status)}` : ''}</p>
+        </li>`,
+      )
+      .join('')}
+  </ul>
+  <div class="m-more" id="mMore"></div>`);
+
+  const tool = (slug) => data.dockTools.find((t) => t.slug === slug);
+  const toolIcon = (t) =>
+    `<span class="m-dock-icon" style="background:${esc(t.bg)}"><i style="background:${esc(t.fg)};-webkit-mask-image:url(assets/icons/${esc(t.slug)}.svg);mask-image:url(assets/icons/${esc(t.slug)}.svg)"></i></span>`;
+  const dockItems = [
+    `<button type="button" class="m-dock-item" data-act="home" aria-label="첫 화면으로"><span class="m-dock-icon m-yc">${esc(profile.initials)}</span></button>`,
+    ...['claude', 'python', 'notion'].map(tool).filter(Boolean).map(
+      (t) => `<button type="button" class="m-dock-item" data-act="label" aria-label="${esc(t.name)}">${toolIcon(t)}<em class="m-dock-label">${esc(t.name)}</em></button>`,
+    ),
+  ];
+  const gh = tool('github');
+  if (gh) {
+    const href = data.links.github || gh.href;
+    dockItems.push(
+      href
+        ? `<a class="m-dock-item" href="${esc(href)}" target="_blank" rel="noopener" aria-label="GitHub">${toolIcon(gh)}</a>`
+        : `<span class="m-dock-item" role="img" aria-label="GitHub">${toolIcon(gh)}</span>`,
+    );
+  }
+
+  const root = document.createElement('div');
+  root.id = 'phone';
+  root.className = 'phone m-only';
+  root.innerHTML = `
+    <div class="m-pager" id="mPager">${home}${projects}${awards}${activities}${education}</div>
+    <div class="m-dim" aria-hidden="true"></div>
+    <div class="m-flip" aria-hidden="true"></div>
+    <div class="m-dots" aria-hidden="true">${'<span></span>'.repeat(5)}</div>
+    <nav class="m-dock" aria-label="독">${dockItems.join('')}</nav>
+    <div class="m-detail" id="mDetail" role="dialog" aria-modal="true" aria-labelledby="mDetailTitle" hidden>
+      <div class="m-detail-strip" aria-hidden="true"></div>
+      <div class="m-detail-scroll">
+        <div class="m-detail-bar">
+          <button type="button" class="m-back">${chevron('left')} Projects</button>
+          <span class="m-detail-name" aria-hidden="true"></span>
+          <span class="m-count"></span>
+        </div>
+        <div class="m-detail-body"></div>
+      </div>
+    </div>
+    <div class="m-status" aria-hidden="true"><time id="mTime"></time><span>${esc(profile.name)}</span></div>
+    <div class="m-homebar" aria-hidden="true"></div>`;
+  document.body.appendChild(root);
+  phone.root = root;
+  phone.pager = $('#mPager');
+  phone.detail = $('#mDetail');
+}
+
+/**
+ * 프로젝트 상세 화면의 내용을 i번 프로젝트로 채운다. 내용은 renderProjects가 그리는 것과 같다.
+ * @param {number} i 프로젝트 번호
+ * @returns {void}
+ */
+function fillDetail(i) {
+  const pr = data.projects[i];
+  const n = data.projects.length;
+  const next = data.projects[(i + 1) % n];
+  const d = phone.detail;
+  d.style.setProperty('--tone', PROJECT_TONES[i % PROJECT_TONES.length]);
+  $('.m-detail-name', d).textContent = pr.tab;
+  $('.m-count', d).textContent = `${i + 1} / ${n}`;
+  seatCanvases.forEach((c) => c.classList.contains('m-seat') && seatCanvases.delete(c));
+  const media =
+    pr.media.type === 'seat-demo'
+      ? `<div class="window demo-win"><div class="win-bar"><i></i><i></i><i></i><span>seat-monitor.app</span></div><canvas class="m-seat" aria-label="좌석 6개의 이용 상태를 보여주는 시뮬레이션"></canvas></div>`
+      : imageOrAttach(pr.media, 'media-img');
+  $('.m-detail-body', d).innerHTML = `
+    <p class="m-eyebrow">Project Nº${i + 1} · ${esc(pr.tab)}</p>
+    <h2 id="mDetailTitle">${esc(pr.title)}</h2>
+    <p class="m-sum">${esc(pr.summary)}</p>
+    <div class="pills">${pr.actions.map(actionLink).join('')}</div>
+    <figure class="media m-media">${media}<figcaption>${esc(pr.media.caption)}</figcaption></figure>
+    <div class="note">
+      <div class="note-head" aria-hidden="true"></div>
+      <ul class="note-body">${pr.facts.map((f) => `<li><strong>${esc(f.title)}</strong><span>${esc(f.desc)}</span></li>`).join('')}</ul>
+    </div>
+    ${Array.isArray(pr.stack) && pr.stack.length ? `<p class="m-tags-title">스택</p><ul class="m-tags">${pr.stack.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+    <button type="button" class="m-card m-next" data-next="${(i + 1) % n}">
+      <span>다음 프로젝트</span><strong>${esc(next.title)}</strong><span class="m-chev" aria-hidden="true">${chevron()}</span>
+    </button>`;
+  const seat = $('.m-seat', d);
+  if (seat) {
+    seatCanvases.add(seat);
+    requestAnimationFrame(() => redrawSeats());
+  }
+  $('.m-detail-scroll', d).scrollTop = 0;
+  $('.m-detail-bar', d).classList.remove('is-scrolled');
+}
+
+/**
+ * 화면 전체 사각형(폰 화면 기준).
+ * @returns {{left:number, top:number, width:number, height:number}} 사각형
+ */
+function screenRect() {
+  return { left: 0, top: 0, width: phone.root.clientWidth, height: phone.root.clientHeight };
+}
+
+/**
+ * el을 시작 사각형(from)에서 화면 전체로 키우거나(open), 반대로 줄인다(close). FLIP + clip-path.
+ * @param {HTMLElement} el 움직일 요소 (화면 전체 크기, transform-origin 0 0)
+ * @param {DOMRect|{left:number, top:number, width:number, height:number}} from 아이콘·카드의 사각형
+ * @param {number} radius 시작 사각형의 둥글기(px)
+ * @param {'open'|'close'} dir 방향
+ * @returns {Animation} 애니메이션
+ */
+function flipAnimate(el, from, radius, dir) {
+  const f = flipFrame(from, screenRect(), radius);
+  const small = { transform: `translate(${f.x}px, ${f.y}px) scale(${f.scale})`, clipPath: `inset(0px 0px ${f.clipBottom}px 0px round ${f.radius}px)` };
+  const big = { transform: 'translate(0px, 0px) scale(1)', clipPath: 'inset(0px 0px 0px 0px round 0px)' };
+  const open = dir === 'open';
+  return el.animate(open ? [small, big] : [big, small], {
+    duration: open ? FLIP_OPEN_MS : FLIP_CLOSE_MS,
+    easing: FLIP_EASE,
+    fill: 'both',
+  });
+}
+
+/**
+ * 뒤의 배경화면을 살짝 어둡게 하고 0.95배로 물러나게 하거나 되돌린다.
+ * @param {boolean} on 물러나게 하면 true
+ * @returns {void}
+ */
+function recede(on) {
+  document.documentElement.classList.toggle('m-receded', on);
+}
+
+/**
+ * 페이지 묶음을 n번 페이지로 순간 이동한다.
+ * @param {number} n 페이지 번호
+ * @returns {void}
+ */
+function jumpToPage(n) {
+  phone.pager.scrollTo({ left: n * phone.pager.clientWidth, behavior: 'auto' }); // 페이지 묶음에는 smooth를 걸지 않았으므로 순간 이동
+  updateDots();
+}
+
+/**
+ * 페이지 점과 지금 페이지 번호를 스크롤 위치에 맞춘다.
+ * @returns {void}
+ */
+function updateDots() {
+  const { pager } = phone;
+  phone.page = pageIndex(pager.scrollLeft, pager.clientWidth, pager.children.length);
+  phone.root.querySelectorAll('.m-dots span').forEach((s, i) => s.classList.toggle('is-on', i === phone.page));
+}
+
+/**
+ * 페이지 하나를 복제해 퍼지는 동작용 층에 올린다. 진짜 페이지는 그대로 둔다.
+ * @param {number} n 페이지 번호
+ * @param {string} tint 처음에 덮을 아이콘 색(그라데이션)
+ * @returns {{clone: HTMLElement, cover: HTMLElement}} 복제본과 그 위의 아이콘 색 막
+ */
+function clonePage(n, tint) {
+  const page = phone.pager.children[n];
+  const clone = /** @type {HTMLElement} */ (page.cloneNode(true));
+  clone.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+  clone.removeAttribute('aria-labelledby');
+  const cover = document.createElement('div');
+  cover.className = 'm-flip-tint';
+  cover.style.background = tint;
+  clone.appendChild(cover);
+  $('.m-flip', phone.root).appendChild(clone);
+  const src = $('.m-scroll', page);
+  const dst = $('.m-scroll', clone);
+  if (src && dst) dst.scrollTop = src.scrollTop;
+  return { clone, cover };
+}
+
+/**
+ * 첫 화면의 앱 아이콘을 누르면 그 아이콘 자리에서 해당 페이지가 퍼져 열린다.
+ * @param {number} n 페이지 번호 (1~4)
+ * @param {HTMLElement} icon 누른 아이콘 버튼
+ * @returns {void}
+ */
+function openPageFromIcon(n, icon) {
+  if (phone.busy) return;
+  if (reduceMotion) return jumpToPage(n);
+  const tile = $('.m-icon-tile', icon);
+  const app = PHONE_APPS[n - 1];
+  const { clone, cover } = clonePage(n, `linear-gradient(180deg, ${app.a}, ${app.b})`);
+  phone.busy = true;
+  recede(true);
+  const anim = flipAnimate(clone, tile.getBoundingClientRect(), 14, 'open');
+  cover.animate([{ opacity: 1 }, { opacity: 0, offset: 0.45 }, { opacity: 0 }], { duration: FLIP_OPEN_MS, fill: 'both' });
+  anim.finished
+    .catch(() => {})
+    .then(() => {
+      jumpToPage(n);
+      recede(false);
+      clone.remove();
+      phone.busy = false;
+    });
+}
+
+/**
+ * 첫 화면으로 돌아간다. 1~4번 페이지에 있었다면 그 페이지가 아이콘 자리로 줄어든다.
+ * @returns {void}
+ */
+function goHome() {
+  if (phone.busy || phone.page === 0) return;
+  const n = phone.page;
+  if (reduceMotion) return jumpToPage(0);
+  const app = PHONE_APPS[n - 1];
+  const { clone, cover } = clonePage(n, `linear-gradient(180deg, ${app.a}, ${app.b})`);
+  phone.busy = true;
+  jumpToPage(0);
+  const tile = phone.pager.querySelector(`.m-icon[data-go="${n}"] .m-icon-tile`);
+  const anim = flipAnimate(clone, tile.getBoundingClientRect(), 14, 'close');
+  cover.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: FLIP_CLOSE_MS, fill: 'both' });
+  anim.finished
+    .catch(() => {})
+    .then(() => {
+      clone.remove();
+      phone.busy = false;
+    });
+}
+
+/**
+ * 프로젝트 상세를 연다. 누른 카드 자리에서 화면 전체로 퍼진다.
+ * @param {number} i 프로젝트 번호
+ * @param {HTMLElement} [card] 누른 카드
+ * @returns {void}
+ */
+function openDetail(i, card) {
+  if (phone.busy || phone.open !== null) return;
+  const d = phone.detail;
+  phone.open = i;
+  fillDetail(i);
+  d.hidden = false;
+  phone.root.classList.add('is-detail');
+  history.pushState({ mDetail: i }, '');
+  const done = () => {
+    phone.root.classList.add('is-covered');
+    $('.m-back', d).focus({ preventScroll: true });
+  };
+  if (reduceMotion || !card) return done();
+  phone.busy = true;
+  recede(true);
+  const anim = flipAnimate(d, card.getBoundingClientRect(), 22, 'open');
+  anim.finished
+    .catch(() => {})
+    .then(() => {
+      anim.cancel();
+      recede(false);
+      phone.busy = false;
+      done();
+    });
+}
+
+/**
+ * 프로젝트 상세를 닫는다. 그 프로젝트의 카드 자리로 줄어든다.
+ * @param {boolean} [instant=false] true면 움직임 없이 바로 닫는다
+ * @returns {void}
+ */
+function closeDetail(instant = false) {
+  if (phone.open === null) return;
+  const i = phone.open;
+  const d = phone.detail;
+  phone.open = null;
+  phone.root.classList.remove('is-covered');
+  const card = /** @type {HTMLElement|null} */ (phone.pager.querySelector(`.m-proj[data-proj="${i}"]`));
+  const finish = () => {
+    d.hidden = true;
+    phone.root.classList.remove('is-detail');
+    recede(false);
+    seatCanvases.forEach((c) => c.classList.contains('m-seat') && seatCanvases.delete(c));
+    phone.busy = false;
+    if (!instant) card?.focus({ preventScroll: true });
+  };
+  if (instant || reduceMotion || !card || phone.page !== 1) return finish();
+  // 카드가 목록 밖으로 스크롤돼 있으면 보이는 곳으로 먼저 옮긴다
+  card.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+  phone.busy = true;
+  recede(true);
+  const anim = flipAnimate(d, card.getBoundingClientRect(), 22, 'close');
+  anim.finished
+    .catch(() => {})
+    .then(() => {
+      finish();
+      anim.cancel();
+    });
+}
+
+/**
+ * "‹ Projects"·Esc로 닫기를 요청한다. 열 때 넣은 방문 기록이 있으면 뒤로 가기로 닫는다(popstate가 처리).
+ * @returns {void}
+ */
+function requestCloseDetail() {
+  if (phone.open === null || phone.busy) return;
+  if (history.state && history.state.mDetail !== undefined) history.back();
+  else closeDetail();
+}
+
+/**
+ * 폰 화면으로 들어온다: 기존 Playground·about·연락처를 Education 페이지 아래로 옮긴다.
+ * @returns {void}
+ */
+function enterPhone() {
+  const more = $('#mMore');
+  for (const id of ['playground', 'about', 'contact']) {
+    const node = document.getElementById(id);
+    if (!node || phone.moved.some((m) => m.node === node)) continue;
+    const marker = document.createComment(`phone:${id}`);
+    node.before(marker);
+    phone.moved.push({ node, marker });
+    more.appendChild(node);
+  }
+  updateDots();
+}
+
+/**
+ * 폰 화면에서 나간다(601px 이상이 됨): 상세를 닫고 옮겼던 요소를 원래 자리로 돌려놓는다.
+ * @returns {void}
+ */
+function leavePhone() {
+  if (phone.open !== null) {
+    closeDetail(true);
+    if (history.state && history.state.mDetail !== undefined) history.replaceState(null, '');
+  }
+  phone.moved.splice(0).forEach(({ node, marker }) => marker.replaceWith(node));
+  recede(false);
+}
+
+/**
+ * 폰 화면의 상호작용을 붙인다: 페이지 점, 아이콘·카드·독 누르기, 상세 닫기(버튼·뒤로 가기·Esc).
+ * @returns {void}
+ */
+function setupPhone() {
+  const { root, pager, detail } = phone;
+  if (!root) return;
+
+  let raf = 0;
+  pager.addEventListener(
+    'scroll',
+    () => {
+      if (!raf) raf = requestAnimationFrame(() => ((raf = 0), updateDots()));
+    },
+    { passive: true },
+  );
+
+  pager.addEventListener('click', (e) => {
+    const icon = e.target.closest('.m-icon');
+    if (icon) return openPageFromIcon(Number(icon.dataset.go), icon);
+    const card = e.target.closest('.m-proj');
+    if (card) openDetail(Number(card.dataset.proj), card);
+  });
+
+  $('.m-dock', root).addEventListener('click', (e) => {
+    const item = e.target.closest('.m-dock-item');
+    if (!item) return;
+    if (item.dataset.act === 'home') goHome();
+    else if (item.dataset.act === 'label') {
+      root.querySelectorAll('.m-dock-item.is-label').forEach((x) => x !== item && x.classList.remove('is-label'));
+      item.classList.add('is-label');
+      clearTimeout(item._labelTimer);
+      item._labelTimer = setTimeout(() => item.classList.remove('is-label'), 1400);
+    }
+  });
+
+  $('.m-back', detail).addEventListener('click', requestCloseDetail);
+  detail.addEventListener('click', (e) => {
+    const next = e.target.closest('.m-next');
+    if (!next || phone.open === null) return;
+    const i = Number(next.dataset.next);
+    phone.open = i;
+    fillDetail(i);
+    history.replaceState({ mDetail: i }, '');
+    if (!reduceMotion) $('.m-detail-body', detail).animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: FLIP_EASE });
+  });
+  const scroller = $('.m-detail-scroll', detail);
+  scroller.addEventListener(
+    'scroll',
+    () => $('.m-detail-bar', detail).classList.toggle('is-scrolled', scroller.scrollTop > 24),
+    { passive: true },
+  );
+
+  addEventListener('popstate', () => {
+    if (phone.open !== null && !(history.state && history.state.mDetail !== undefined)) closeDetail();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && phone.open !== null) requestCloseDetail();
+  });
+  addEventListener('resize', () => phoneMQ.matches && phone.open === null && jumpToPage(phone.page));
+
+  phoneMQ.addEventListener('change', (e) => (e.matches ? enterPhone() : leavePhone()));
+  if (phoneMQ.matches) enterPhone();
+}
+
 /* -------------------------------------------------------------- 시작 */
 
 /**
@@ -926,6 +1495,7 @@ function init() {
     renderAbout();
     renderFooter();
     renderDock();
+    renderPhone();
     tickClock();
     setInterval(tickClock, 1000);
     startSeatDemo();
@@ -933,6 +1503,7 @@ function init() {
     setupInPageLinks();
     setupWheelPaging();
     setupReveal();
+    setupPhone();
     log.debug('렌더링 완료');
   } catch (err) {
     log.error('초기화 실패', err);

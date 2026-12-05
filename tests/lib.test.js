@@ -26,6 +26,10 @@ import {
   backDepth,
   wheelTarget,
   isNotchWheel,
+  formatStatusTime,
+  pageIndex,
+  flipTransform,
+  flipFrame,
 } from '../assets/js/lib.js';
 import data from '../assets/js/data.js';
 
@@ -289,4 +293,47 @@ test('isNotchWheel: 마우스 휠 한 칸과 트랙패드 연속 스크롤을 �
   assert.equal(isNotchWheel({ deltaMode: 1, deltaY: 3 }, 10), true, '줄 단위는 마우스');
   assert.equal(isNotchWheel({ deltaMode: 0, deltaY: 4.5 }, 16), false, '트랙패드 작은 값');
   assert.equal(isNotchWheel({ deltaMode: 0, deltaY: 80 }, 16), false, '트랙패드 관성(간격이 짧다)');
+});
+
+test('formatStatusTime: 아이폰 상태 막대처럼 12시간제, 분은 두 자리', () => {
+  assert.equal(formatStatusTime({ hour: 14, minute: 57 }), '2:57');
+  assert.equal(formatStatusTime({ hour: 0, minute: 5 }), '12:05');
+  assert.equal(formatStatusTime({ hour: 12, minute: 0 }), '12:00');
+  assert.equal(formatStatusTime({ hour: 9, minute: 30 }), '9:30');
+});
+
+test('pageIndex: 가로 스크롤 위치를 페이지 번호로 바꾼다', () => {
+  assert.equal(pageIndex(0, 390, 5), 0);
+  assert.equal(pageIndex(390, 390, 5), 1);
+  assert.equal(pageIndex(194, 390, 5), 0, '반 페이지가 안 되면 그대로');
+  assert.equal(pageIndex(196, 390, 5), 1, '반 페이지를 넘으면 다음');
+  assert.equal(pageIndex(5000, 390, 5), 4, '끝을 넘지 않는다');
+  assert.equal(pageIndex(-30, 390, 5), 0, '튕김(음수)은 첫 페이지');
+  assert.equal(pageIndex(100, 0, 5), 0, '폭이 0이면 첫 페이지');
+});
+
+test('flipTransform: 시작 사각형 자리로 옮기는 translate·scale', () => {
+  const screen = { left: 0, top: 0, width: 390, height: 844 };
+  const icon = { left: 39, top: 600, width: 60, height: 60 };
+  const t = flipTransform(icon, screen);
+  assert.equal(t.x, 39);
+  assert.equal(t.y, 600);
+  assert.ok(Math.abs(t.sx - 60 / 390) < 1e-9);
+  assert.ok(Math.abs(t.sy - 60 / 844) < 1e-9);
+  assert.deepEqual(flipTransform(screen, screen), { x: 0, y: 0, sx: 1, sy: 1 }, '같은 사각형이면 변화 없음');
+});
+
+test('flipFrame: 비율을 지켜 줄이고, 시작 사각형 높이만큼만 보이게 자른다', () => {
+  const screen = { left: 0, top: 0, width: 390, height: 844 };
+  const card = { left: 20, top: 200, width: 351, height: 105 };
+  const f = flipFrame(card, screen, 22);
+  assert.ok(Math.abs(f.scale - 0.9) < 1e-9);
+  assert.ok(Math.abs((screen.height - f.clipBottom) * f.scale - card.height) < 1e-9, '줄인 뒤 보이는 높이 = 카드 높이');
+  assert.ok(Math.abs(f.radius * f.scale - 22) < 1e-9, '줄인 뒤 둥글기 = 22px');
+  assert.equal(f.x, 20);
+  assert.equal(f.y, 200);
+  const full = flipFrame(screen, screen, 0);
+  assert.deepEqual(full, { x: 0, y: 0, scale: 1, clipBottom: 0, radius: 0 }, '화면 전체면 자르지 않는다');
+  const tall = flipFrame({ left: 0, top: 0, width: 195, height: 900 }, screen, 10);
+  assert.equal(tall.clipBottom, 0, '시작 사각형이 더 길어도 음수로 자르지 않는다');
 });

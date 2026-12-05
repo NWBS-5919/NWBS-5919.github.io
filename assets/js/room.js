@@ -336,12 +336,14 @@ function sampleBody(mesh, root, step = 3) {
 /**
  * 3D 방을 container 안에 띄운다.
  * @param {HTMLElement} container 캔버스를 넣을 요소
- * @param {{labels: Record<string,string>, onStatus?: (text:string) => void, still?: boolean, sidePanels?: () => {left:number, right:number}}} opts
+ * @param {{labels: Record<string,string>, onStatus?: (text:string) => void, still?: boolean, sidePanels?: () => {left:number, right:number}, viewShiftY?: () => number}} opts
  *   labels: 행동 id → 상태 문구, onStatus: 상태가 바뀔 때 부름, still: true면 움직이지 않는 한 장면만 그림,
  *   sidePanels: 화면 양옆을 가리는 위젯 폭(px). 캐릭터가 그 사이 가운데에 보이도록 화면을 민다.
+ *   viewShiftY: 화면을 위아래로 미는 정도(화면 높이에 대한 비율, 양수면 장면이 아래로 내려감). 폰 세로 화면에서
+ *   캐릭터를 위젯과 아이콘 사이에 두려고 쓴다. 기본은 0이라 다른 화면에는 영향이 없다.
  * @returns {Promise<void>} 모델을 다 불러오면 끝난다. 실패하면 거부된다.
  */
-export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }) }) {
+export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0 }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -375,7 +377,8 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     camera.fov = camera.aspect < 1 ? 48 : 36;
     const { left, right } = sidePanels();
     const shift = (left - right) / 2;
-    if (shift) camera.setViewOffset(w, h, -shift, 0, w, h);
+    const shiftY = (viewShiftY() || 0) * h;
+    if (shift || shiftY) camera.setViewOffset(w, h, -shift, -shiftY, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
