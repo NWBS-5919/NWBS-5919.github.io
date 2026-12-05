@@ -32,6 +32,7 @@ export default {
       bed: '누워서 폰 보는 중',
       window: '창밖 구경하는 중',
       walk: '어슬렁어슬렁 이동 중',
+      hello: '안녕하세요! 반가워요', // 캐릭터를 클릭(탭)하면 잠깐 보이는 인사
     },
   },
 
@@ -71,12 +72,12 @@ export default {
     { name: 'pytorch', slug: 'pytorch', bg: '#ffffff', fg: '#ee4c2c', href: null },
   ],
 
-  // 섹션 제목. 이모지나 문구를 바꾸고 싶으면 여기서 고치면 된다.
+  // 섹션 제목. 문구를 바꾸고 싶으면 여기서 고치면 된다. 제목 앞 아이콘은 main.js의 SECTION_ICONS가 붙인다.
   sections: {
-    projects: { title: '🗂️ Projects', sub: '직접 만든 것들' },
-    awards: { title: '🏅 Awards & Competitions', sub: '수상과 대회' },
-    leadership: { title: '🙌 Leadership & Community Activities', sub: '리더십과 커뮤니티 활동' },
-    education: { title: '📖 Education', sub: '학력' },
+    projects: { title: 'Projects', sub: '직접 만든 것들' },
+    awards: { title: 'Awards & Competitions', sub: '수상과 대회' },
+    leadership: { title: 'Leadership & Community Activities', sub: '리더십과 커뮤니티 활동' },
+    education: { title: 'Education', sub: '학력' },
   },
 
   projects: [
@@ -96,7 +97,7 @@ export default {
         { label: '발표자료', href: 'https://github.com/NWBS-5919/LastSight/blob/main/docs/2026_SuperbAI_BDAI_%EB%B0%9C%ED%91%9C%EC%9E%90%EB%A3%8C_%EB%85%B8%EA%B3%A4%EB%85%B8%EA%B3%A4.pdf' },
         { label: '라이브 데모', href: 'https://lastsight-ai.onrender.com' },
       ],
-      media: { type: 'image', src: 'assets/images/saiv-dashboard.png', hint: 'assets/images/saiv-dashboard.png', caption: '관제 대시보드 화면' },
+      media: { type: 'image', src: 'assets/images/saiv-dashboard.webp', hint: 'assets/images/saiv-dashboard.webp', caption: '관제 대시보드 화면' },
     },
     {
       id: 'p-6',
@@ -113,8 +114,8 @@ export default {
       actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/llm-prompt-cost' }],
       media: {
         type: 'image',
-        src: 'assets/images/llm-typo.png',
-        hint: 'assets/images/llm-typo.png',
+        src: 'assets/images/llm-typo.webp',
+        hint: 'assets/images/llm-typo.webp',
         caption: '심한 오타(20%)가 모델별 정답률에 주는 영향',
         fit: 'contain',
       },
@@ -132,7 +133,7 @@ export default {
         { title: '스킬 직접 제작', desc: '한국 광고법 점검(kr-marketing), 매체별 디자인 검증, 릴스 제작 스킬' },
       ],
       actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/ai-office' }],
-      media: { type: 'image', src: 'assets/images/ai-office.png', hint: 'assets/images/ai-office.png', caption: '3D 사무실 전경' },
+      media: { type: 'image', src: 'assets/images/ai-office.webp', hint: 'assets/images/ai-office.webp', caption: '3D 사무실 전경' },
     },
     {
       id: 'p-2',
@@ -180,8 +181,8 @@ export default {
       actions: [{ label: 'GitHub', href: 'https://github.com/NWBS-5919/khuda-9th-Toy_Project' }],
       media: {
         type: 'image',
-        src: 'assets/images/housing-transmission.png',
-        hint: 'assets/images/housing-transmission.png',
+        src: 'assets/images/housing-transmission.webp',
+        hint: 'assets/images/housing-transmission.webp',
         caption: '기준금리 0.25%p 인하에 대한 집값과 산업생산의 반응',
         fit: 'contain', // 그래프라서 잘리지 않게 전체를 보여준다
       },
@@ -230,7 +231,7 @@ export default {
     {
       school: '경희대학교',
       major: '산업경영공학과',
-      period: '2023.03 —',
+      period: '2023.03 ~',
       status: '재학 중',
       desc: null, // 예: 주요 수강 과목, 학점 등
     },

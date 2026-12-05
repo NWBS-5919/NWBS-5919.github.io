@@ -31,6 +31,8 @@ import {
   flipTransform,
   flipFrame,
   filledMedia,
+  boundsOf,
+  rayHitsBox,
 } from '../assets/js/lib.js';
 import data from '../assets/js/data.js';
 
@@ -342,4 +344,27 @@ test('flipFrame: 비율을 지켜 줄이고, 시작 사각형 높이만큼만 �
 test('filledMedia: 이미지가 있는 항목만 남긴다', () => {
   assert.deepEqual(filledMedia([{ src: 'a.jpg' }, { src: null }, { src: '' }, {}, null]), [{ src: 'a.jpg' }]);
   assert.deepEqual(filledMedia(undefined), []);
+});
+
+test('boundsOf: 점들을 감싸는 상자를 pad만큼 넓힌다', () => {
+  const b = boundsOf([{ x: 0, y: 1, z: -1 }, { x: 2, y: -1, z: 3 }], 0.5);
+  assert.deepEqual(b, { min: { x: -0.5, y: -1.5, z: -1.5 }, max: { x: 2.5, y: 1.5, z: 3.5 } });
+  assert.deepEqual(boundsOf([{ x: 1, y: 2, z: 3 }]), { min: { x: 1, y: 2, z: 3 }, max: { x: 1, y: 2, z: 3 } }, '점 하나면 크기 0 상자');
+  assert.equal(boundsOf([]), null);
+  assert.equal(boundsOf(undefined), null);
+});
+
+test('rayHitsBox: 광선이 상자에 맞으면 처음 닿는 거리, 아니면 null', () => {
+  const box = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 2, z: 1 } };
+  assert.equal(rayHitsBox({ x: 0, y: 1, z: 10 }, { x: 0, y: 0, z: -1 }, box), 9, '정면에서 맞음');
+  assert.equal(rayHitsBox({ x: 0, y: 1, z: 10 }, { x: 0, y: 0, z: -2 }, box), 4.5, '방향 길이 단위로 센다');
+  assert.equal(rayHitsBox({ x: 0, y: 1, z: 10 }, { x: 0, y: 0, z: 1 }, box), null, '등 뒤 상자는 안 맞음');
+  assert.equal(rayHitsBox({ x: 3, y: 1, z: 10 }, { x: 0, y: 0, z: -1 }, box), null, '옆으로 빗나감');
+  assert.equal(rayHitsBox({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, box), 3, '축과 나란한 광선 (x·z 방향 0)');
+  assert.equal(rayHitsBox({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, box), 0, '안에서 쏘면 0');
+  // 비스듬히: 카메라처럼 위에서 내려다보며 맞음/빗나감
+  const t = rayHitsBox({ x: 4, y: 6, z: 8 }, { x: -4, y: -5, z: -8 }, box);
+  assert.ok(t !== null && t > 0 && t < 1);
+  assert.equal(rayHitsBox({ x: 4, y: 6, z: 8 }, { x: -4, y: 1, z: -8 }, box), null, '위로 빗나감');
+  assert.equal(rayHitsBox({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, null), null, '상자가 없으면 null');
 });

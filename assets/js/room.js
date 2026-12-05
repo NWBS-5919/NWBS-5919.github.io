@@ -1,7 +1,7 @@
 /**
  * 첫 화면 전체를 채우는 3D 방.
  * 벌꿀오소리가 방을 돌아다니며 책상에서 코딩하고, 소파에서 TV를 보고, 침대에 누워 휴대폰을 보고, 창밖을 구경한다.
- * 카메라는 방 안에서 캐릭터를 부드럽게 따라간다.
+ * 카메라는 방 안에서 캐릭터를 부드럽게 따라간다. 캐릭터를 클릭(탭)하면 인사한다.
  * 가구의 앉는 면·등받이·매트리스 높이는 캐릭터 자세마다 몸 표면 점을 재서 맞춘다 (몸이 가구에 파묻히지 않게).
  * three.js는 index.html의 importmap으로 CDN에서 불러온다.
  * @module room
@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createLogger } from './logger.js';
-import { pickNextActivity, routeBetween, yawToward, stepToward, lerpAngle, seatedExtents, backDepth } from './lib.js';
+import { pickNextActivity, routeBetween, yawToward, stepToward, lerpAngle, seatedExtents, backDepth, boundsOf, rayHitsBox } from './lib.js';
 
 const log = createLogger('room');
 
@@ -60,6 +60,14 @@ const HUB = { x: 0.6, z: 0.8 };
 const FOCUS_BOX = { x0: -3.0, x1: 3.7, z0: -2.4, z1: 2.2 };
 /** 카메라 위치 = 초점 + 이 값 */
 const CAM_OFFSET = new THREE.Vector3(2.4, 3.9, 8.2);
+/** 클릭 판정: 뼈 위치를 감싼 상자를 사방으로 이만큼 넓힌다 (뼈는 몸 안쪽에 있으므로) */
+const HIT_PAD = 0.3;
+/** 인사 문구를 보여 주는 시간 (밀리초) */
+const HELLO_MS = 1600;
+/** 하트가 떠올랐다 사라지는 시간 (초) */
+const HEART_SEC = 1.5;
+/** 앉거나 누워 있을 때 머리만 끄덕이는 시간 (초)과 크기 (라디안) */
+const HEAD_NOD = { sec: 0.9, angle: 0.28 };
 
 /* ------------------------------------------------------------ 작은 도구 */
 
@@ -148,6 +156,28 @@ function canvasTexture(w, h, draw) {
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+/**
+ * 인사할 때 머리 위에 뜨는 하트 질감.
+ * @returns {THREE.CanvasTexture} 질감
+ */
+function heartTexture() {
+  return canvasTexture(128, 128, (g) => {
+    g.beginPath();
+    g.moveTo(64, 108);
+    g.bezierCurveTo(18, 78, 10, 52, 22, 34);
+    g.bezierCurveTo(36, 14, 60, 20, 64, 40);
+    g.bezierCurveTo(68, 20, 92, 14, 106, 34);
+    g.bezierCurveTo(118, 52, 110, 78, 64, 108);
+    g.closePath();
+    g.lineJoin = 'round';
+    g.lineWidth = 10;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+    g.fillStyle = '#ef5d5d';
+    g.fill();
+  });
 }
 
 /**
@@ -346,6 +376,7 @@ function sampleBody(mesh, root, step = 3) {
  *   viewShiftY: 화면을 위아래로 미는 정도(화면 높이에 대한 비율, 양수면 장면이 아래로 내려감). 폰 세로 화면에서
  *   캐릭터를 위젯과 아이콘 사이에 두려고 쓴다. 기본은 0이라 다른 화면에는 영향이 없다.
  *   compactView: true면 벽 포스터를 숨긴다. 폰에서 위젯 사이로 포스터가 비치는 것을 막는다.
+ *   labels.hello가 있으면 캐릭터를 클릭했을 때 잠깐 그 문구를 보여 준다.
  * @returns {Promise<void>} 모델을 다 불러오면 끝난다. 실패하면 거부된다.
  */
 export async function mountRoom(container, { labels, onStatus = () => {}, still = false, sidePanels = () => ({ left: 0, right: 0 }), viewShiftY = () => 0, compactView = () => false }) {
@@ -373,6 +404,32 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   scene.add(windowLight);
 
   const shell = buildShell(scene);
+
+  // 상태 문구. 인사 문구를 보여 주는 동안 바뀐 상태는 기억해 두었다가 인사가 끝나면 보여 준다.
+  let statusText = '';
+  let helloTimer = 0;
+  /**
+   * 지금 하는 일 문구를 바꾼다.
+   * @param {string} text 문구
+   * @returns {void}
+   */
+  function say(text) {
+    statusText = text;
+    if (!helloTimer) onStatus(text);
+  }
+  /**
+   * 인사 문구를 HELLO_MS 동안 보여 준 뒤 원래 문구로 되돌린다.
+   * @returns {void}
+   */
+  function sayHello() {
+    if (!labels.hello) return;
+    clearTimeout(helloTimer);
+    onStatus(labels.hello);
+    helloTimer = setTimeout(() => {
+      helloTimer = 0;
+      onStatus(statusText);
+    }, HELLO_MS);
+  }
 
   /** 화면 크기에 맞춰 카메라 비율과 옆 위젯만큼 민 화면을 맞춘다. */
   function resize() {
@@ -412,6 +469,7 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
 
   const bone = (n) => model.getObjectByName(`mixamorig${n}`);
   const hips = bone('Hips'), lHand = bone('LeftHand'), rHand = bone('RightHand'), head = bone('Head');
+  const headTop = bone('HeadTop_End') ?? head;
   const mixer = new THREE.AnimationMixer(model);
   const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
   const act = Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, mixer.clipAction(c)]));
@@ -534,8 +592,8 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   box(scene, 0.62, 0.14, 1.2, C.pillow, pillowX, mattressTop, bedZ, 0.07);
   box(scene, 1.9, 0.06, bedZ1 - bedZ0 - 0.02, C.blanket, bedX0 + 1.0, mattressTop - 0.01, bedZ, 0.03);
   // 누운 자세: 발끝이 이 점, 머리는 +x(베개) 쪽. 등이 매트리스 위에 닿는 높이
-  const headTop = 1.96 * SCALE;
-  const lie = { x: pillowX + 0.25 - headTop, y: mattressTop + lieDepth - 0.04, z: bedZ, yaw: -Math.PI / 2, tilt: -Math.PI / 2 };
+  const lieLen = 1.96 * SCALE;
+  const lie = { x: pillowX + 0.25 - lieLen, y: mattressTop + lieDepth - 0.04, z: bedZ, yaw: -Math.PI / 2, tilt: -Math.PI / 2 };
 
   // 휴대폰
   const phone = new THREE.Group();
@@ -557,6 +615,10 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
 
   // ----- 움직임
   let cur = null;
+  /** 지금 자세. 클릭했을 때 어떻게 인사할지 정한다. 'busy'는 앉고 일어서는 등 자세를 바꾸는 중 @type {'sit'|'lie'|'stand'|'walk'|'busy'} */
+  let pose = 'sit';
+  /** true면 인사하는 동안 행동 순서(대기 시간)와 걷기를 멈춘다 */
+  let greetHold = false;
   /**
    * 동작을 바꾼다. 같은 동작이면 그대로 둔다.
    * @param {string} name 동작 이름
@@ -612,7 +674,8 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    */
   function walk(pts) {
     play('Walking', 0.3);
-    onStatus(labels.walk);
+    pose = 'walk';
+    say(labels.walk);
     return new Promise((done) => { path = { pts, i: 1, done }; });
   }
 
@@ -634,6 +697,7 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     if (n.arrived && ++path.i >= path.pts.length) {
       const done = path.done;
       path = null;
+      pose = 'busy';
       done();
     }
   }
@@ -691,9 +755,11 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
         });
         play('Typing', 0.45);
         typingNow = true;
-        onStatus(labels.desk);
+        pose = 'sit';
+        say(labels.desk);
       },
       async stop() {
+        pose = 'busy';
         typingNow = false;
         const c0 = chair.position.z;
         await over(0.45, (t) => {
@@ -718,9 +784,11 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
         });
         play('SittingIdle', 0.45);
         watching = true;
-        onStatus(labels.tv);
+        pose = 'sit';
+        say(labels.tv);
       },
       async stop() {
+        pose = 'busy';
         watching = false;
         tvScreenMat.color.set('#30343c');
         tvLight.intensity = 0;
@@ -743,9 +811,11 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
           tilt.rotation.x = lie.tilt * t;
         });
         phone.visible = true;
-        onStatus(labels.bed);
+        pose = 'lie';
+        say(labels.bed);
       },
       async stop() {
+        pose = 'busy';
         phone.visible = false;
         const stand = SPOTS.bed.stand;
         play('Idle', 0.7);
@@ -762,7 +832,8 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
     window: {
       async start() {
         await turn(SPOTS.window.face);
-        onStatus(labels.window);
+        pose = 'stand';
+        say(labels.window);
         await sleep(1.6);
         play('Nod', 0.3);
         await sleep(clips.Nod.duration - 0.3);
@@ -781,7 +852,7 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   play('Typing', 0);
   act.Typing.time = 3;
   typingNow = true;
-  onStatus(labels.desk);
+  say(labels.desk);
 
   /** 행동을 골라 걸어가서 하고, 다시 고르기를 반복한다. */
   async function run() {
@@ -814,6 +885,121 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
   }
   follow(1);
 
+  // ----- 클릭하면 인사
+  const bones = body.skeleton.bones;
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const bv = new THREE.Vector3();
+  const heart = new THREE.Sprite(new THREE.SpriteMaterial({ map: heartTexture(), transparent: true, depthTest: false }));
+  heart.renderOrder = 10;
+  heart.visible = false;
+  scene.add(heart);
+  let heartT = -1; // 하트가 뜬 뒤 지난 시간, 음수면 없음
+  let nodT = -1; // 머리 끄덕임 진행 시간, 음수면 안 함
+  let greeting = false;
+
+  /**
+   * 화면의 한 점(clientX, clientY)이 캐릭터를 가리키는지 판정한다. 뼈 위치를 감싼 상자로 근사한다.
+   * @param {number} clientX 화면 x
+   * @param {number} clientY 화면 y
+   * @returns {boolean} 캐릭터에 맞으면 true
+   */
+  function hitsCharacter(clientX, clientY) {
+    const r = renderer.domElement.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(ndc, camera);
+    root.updateMatrixWorld(true);
+    const pts = bones.map((b) => {
+      b.getWorldPosition(bv);
+      return { x: bv.x, y: bv.y, z: bv.z };
+    });
+    return rayHitsBox(raycaster.ray.origin, raycaster.ray.direction, boundsOf(pts, HIT_PAD)) !== null;
+  }
+
+  /**
+   * 캐릭터가 인사한다. 문구는 늘 바뀌고, 움직이는 모드에서는 머리 위에 하트가 뜬다.
+   * 서 있거나 걷는 중이면 멈춰 서서 카메라 쪽을 보고 끄덕인 뒤 하던 일을 잇는다.
+   * 앉거나 누워 있으면 머리만 끄덕인다. 자세를 바꾸는 중에는 문구와 하트만.
+   * @returns {Promise<void>} 인사가 끝나면 풀리는 약속
+   */
+  async function greet() {
+    sayHello();
+    if (still) return; // 움직임 줄이기: 문구만
+    heartT = 0;
+    heart.visible = true;
+    if (greeting) return;
+    if (pose === 'sit' || pose === 'lie') {
+      nodT = 0;
+      return;
+    }
+    if (pose !== 'stand' && pose !== 'walk') return;
+    greeting = true;
+    greetHold = true;
+    const wasWalking = pose === 'walk';
+    const prev = cur;
+    const y0 = root.rotation.y;
+    const yc = yawToward(root.position, camera.position);
+    play('Idle', 0.25);
+    await over(0.35, (t) => { root.rotation.y = lerpAngle(y0, yc, t); });
+    play('Nod', 0.25);
+    await over(Math.max(0.6, clips.Nod.duration - 0.2), () => {});
+    play('Idle', 0.3);
+    await over(0.35, (t) => { root.rotation.y = lerpAngle(yc, y0, t); });
+    if (wasWalking) play('Walking', 0.3);
+    else if (prev && prev !== act.Nod) play(prev.getClip().name, 0.3);
+    greetHold = false;
+    greeting = false;
+  }
+
+  /**
+   * 인사 효과(하트·머리 끄덕임) 한 프레임. mixer.update 뒤에 불러야 머리 회전이 쌓이지 않는다.
+   * @param {number} dt 지난 시간
+   * @returns {void}
+   */
+  function stepGreet(dt) {
+    if (nodT >= 0) {
+      nodT += dt;
+      const k = nodT / HEAD_NOD.sec;
+      if (k >= 1) nodT = -1;
+      else head.rotateX(HEAD_NOD.angle * Math.sin(k * Math.PI * 2) ** 2); // 두 번 끄덕
+    }
+    if (heartT >= 0) {
+      heartT += dt;
+      const k = heartT / HEART_SEC;
+      if (k >= 1) {
+        heartT = -1;
+        heart.visible = false;
+      } else {
+        root.updateMatrixWorld(true);
+        headTop.getWorldPosition(bv);
+        const pop = Math.min(1, k * 5);
+        const s = 0.45 * (1 + 0.25 * Math.sin(pop * Math.PI)) * pop;
+        heart.position.set(bv.x, bv.y + 0.35 + k * 0.4, bv.z);
+        heart.scale.set(s, s, 1);
+        heart.material.opacity = k < 0.65 ? 1 : 1 - (k - 0.65) / 0.35;
+      }
+    }
+  }
+
+  const canvas = renderer.domElement;
+  let hoverRaf = 0;
+  let lastPointer = { x: 0, y: 0 };
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    lastPointer = { x: e.clientX, y: e.clientY };
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      canvas.style.cursor = hitsCharacter(lastPointer.x, lastPointer.y) ? 'pointer' : '';
+    });
+  });
+  canvas.addEventListener('pointerleave', () => { canvas.style.cursor = ''; });
+  canvas.addEventListener('click', (e) => {
+    if (hitsCharacter(e.clientX, e.clientY)) greet().catch((err) => log.warn('인사 중 오류', err));
+  });
+
   // ----- 그리기
   const clock = new THREE.Clock();
   let onScreen = true;
@@ -828,12 +1014,15 @@ export async function mountRoom(container, { labels, onStatus = () => {}, still 
    */
   function frame(dt) {
     mixer.update(dt);
-    for (let i = timers.length - 1; i >= 0; i--) {
-      timers[i].left -= dt;
-      if (timers[i].left <= 0) timers.splice(i, 1)[0].resolve();
+    stepGreet(dt);
+    if (!greetHold) {
+      for (let i = timers.length - 1; i >= 0; i--) {
+        timers[i].left -= dt;
+        if (timers[i].left <= 0) timers.splice(i, 1)[0].resolve();
+      }
     }
     for (const tw of [...tweens]) tw(dt);
-    stepWalk(dt);
+    if (!greetHold) stepWalk(dt);
     follow(Math.min(1, dt * 1.6));
     if (typingNow) code.offset.y = (code.offset.y + dt * 0.08) % 1;
     if (watching) {

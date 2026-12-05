@@ -468,3 +468,63 @@ export function flipFrame(from, to, radius) {
 export function filledMedia(items) {
   return (items ?? []).filter((it) => Boolean(it && it.src));
 }
+
+/**
+ * @typedef {{x:number, y:number, z:number}} Vec3
+ * @typedef {{min: Vec3, max: Vec3}} Box3Like 축에 나란한 상자
+ */
+
+/**
+ * 점들을 감싸는 축 정렬 상자를 구하고 사방으로 pad만큼 넓힌다.
+ * 3D 방에서 캐릭터 뼈 위치로 클릭 판정 상자를 만들 때 쓴다 (뼈는 몸 안쪽에 있으므로 pad로 살을 붙인다).
+ * @param {Vec3[]} points 점 목록
+ * @param {number} [pad=0] 넓힐 거리
+ * @returns {Box3Like|null} 상자, 점이 없으면 null
+ */
+export function boundsOf(points, pad = 0) {
+  if (!points || points.length === 0) return null;
+  const min = { x: Infinity, y: Infinity, z: Infinity };
+  const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const p of points) {
+    for (const k of ['x', 'y', 'z']) {
+      if (p[k] < min[k]) min[k] = p[k];
+      if (p[k] > max[k]) max[k] = p[k];
+    }
+  }
+  for (const k of ['x', 'y', 'z']) {
+    min[k] -= pad;
+    max[k] += pad;
+  }
+  return { min, max };
+}
+
+/**
+ * 광선이 축 정렬 상자에 맞는지 판정한다 (slab 방식).
+ * @param {Vec3} origin 광선 시작점
+ * @param {Vec3} dir 광선 방향 (길이는 상관없음, 0 벡터는 안 됨)
+ * @param {Box3Like|null} box 상자
+ * @returns {number|null} 맞으면 시작점에서 처음 닿는 곳까지의 매개변수 t(≥ 0, dir 길이 단위), 안 맞으면 null.
+ *   시작점이 상자 안이면 0
+ */
+export function rayHitsBox(origin, dir, box) {
+  if (!box) return null;
+  let tMin = 0;
+  let tMax = Infinity;
+  for (const k of ['x', 'y', 'z']) {
+    const o = origin[k];
+    const d = dir[k];
+    const lo = box.min[k];
+    const hi = box.max[k];
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return null; // 이 축과 나란한데 범위 밖
+      continue;
+    }
+    let t1 = (lo - o) / d;
+    let t2 = (hi - o) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return null;
+  }
+  return tMin;
+}

@@ -323,13 +323,28 @@ function tickClock() {
 /* ------------------------------------------------- 수상·활동·학력 */
 
 /**
- * 섹션 제목 줄을 만든다.
+ * 섹션 제목 앞에 붙는 작은 앱 아이콘. 독·바탕화면·학력 행에서 쓰는 아이콘과 같은 모양·색이다.
+ * @type {Record<string, {glyph: keyof GLYPHS, tone: string}>}
+ */
+const SECTION_ICONS = {
+  'projects-title': { glyph: 'folder', tone: 'blue' },
+  'awards-title': { glyph: 'trophy', tone: 'yellow' },
+  'leadership-title': { glyph: 'people', tone: 'purple' },
+  'education-title': { glyph: 'cap', tone: 'blue' },
+};
+
+/**
+ * 섹션 제목 줄을 만든다. SECTION_ICONS에 있는 섹션이면 제목 앞에 앱 아이콘을 붙인다.
  * @param {{title:string, sub:string}} sec data.sections의 항목
  * @param {string} id 제목 요소 id
  * @returns {string} 마크업
  */
 function sectionHead(sec, id) {
-  return `<div class="sec-head reveal"><h2 class="sec-title" id="${id}">${esc(sec.title)}</h2><p class="sec-sub">${esc(sec.sub)}</p></div>`;
+  const icon = SECTION_ICONS[id];
+  const title = icon
+    ? `<h2 class="sec-title has-icon" id="${id}"><span class="app-icon sec-icon tone-${icon.tone}" aria-hidden="true">${glyph(icon.glyph)}</span><span>${esc(sec.title)}</span></h2>`
+    : `<h2 class="sec-title" id="${id}">${esc(sec.title)}</h2>`;
+  return `<div class="sec-head reveal">${title}<p class="sec-sub">${esc(sec.sub)}</p></div>`;
 }
 
 /**
@@ -343,7 +358,7 @@ function orMissing(value, _label) {
 }
 
 /**
- * 🏅 Awards & Competitions 섹션을 그린다.
+ * Awards & Competitions 섹션을 그린다.
  * @returns {void}
  */
 function renderAwards() {
@@ -365,7 +380,7 @@ function renderAwards() {
 }
 
 /**
- * 🙌 Leadership & Community Activities 섹션을 그린다.
+ * Leadership & Community Activities 섹션을 그린다.
  * @returns {void}
  */
 function renderLeadership() {
@@ -386,7 +401,7 @@ function renderLeadership() {
 }
 
 /**
- * 📖 Education 섹션을 그린다.
+ * Education 섹션을 그린다.
  * @returns {void}
  */
 function renderEducation() {
